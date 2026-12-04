@@ -3289,7 +3289,68 @@
   "scanToPayLabel": "Scan to pay",
 
   "paymentQrInvalidPayload": "Invalid payment payload",
-  "paymentQrSelfPay": "Pay for yourself"
+  "paymentQrSelfPay": "Pay for yourself",
+
+  "deliveryDetailSectionBroker": "Broker",
+  "deliveryDetailFieldRecipientPerson": "Recipient person",
+  "deliveryDetailFieldRecipientProvider": "Recipient provider",
+  "deliveryDetailFieldBrokerName": "Broker name",
+  "deliveryDetailFieldBrokerLabel": "Broker label",
+  "deliveryDetailFieldBrokerVerified": "Verification",
+  "deliveryDetailFieldBrokerWalletId": "Broker wallet ID",
+  "deliveryDetailBrokerVerifiedYes": "Verified",
+  "deliveryDetailBrokerVerifiedNo": "Not verified",
+  "deliveryDetailBrokerFallback": "Delivery broker",
+  "deliveryDetailFieldInvoiceIssued": "Issued on",
+  "deliveryDetailFieldInvoiceDue": "Due on",
+  "deliveryDetailFieldInvoiceSubtotal": "Subtotal",
+  "deliveryDetailFieldInvoiceTax": "Tax",
+  "deliveryDetailFieldInvoiceDiscount": "Discount",
+  "deliveryDetailFieldInvoiceAdditional": "Additional charges",
+  "deliveryDetailFieldProviderName": "Provider name",
+  "deliveryDetailFieldProviderUserId": "Provider user ID",
+  "deliveryDetailFieldProviderWalletId": "Provider wallet ID",
+  "deliveryDetailFieldProviderTypeId": "Provider type ID",
+  "deliveryDetailProviderFallback": "Delivery provider",
+  "invoiceStatusCancelled": "Cancelled",
+
+  "deliveryTransitionCarrierHeading": "Waiting for a carrier",
+  "deliveryTransitionCarrierBody": "Show this QR to the carrier. They scan it to accept this delivery.",
+  "deliveryTransitionCarrierShare": "Share",
+  "deliveryTransitionCarrierCopy": "Copy link",
+  "deliveryTransitionCarrierCopied": "Copied",
+  "deliveryTransitionCarrierShared": "Shared",
+  "deliveryTransitionCarrierShareSubject": "Delivery #{deliveryId} — accept as carrier",
+  "@deliveryTransitionCarrierShareSubject": {
+    "placeholders": {
+      "deliveryId": { "type": "int" }
+    }
+  },
+
+  "deliveryTransitionCarrierShareText": "Delivery #{deliveryId} ({packageCount} packages). Open this link to accept as carrier:\n{payload}",
+  "@deliveryTransitionCarrierShareText": {
+    "placeholders": {
+      "deliveryId": { "type": "int" },
+      "packageCount": { "type": "int" },
+      "payload": { "type": "String" }
+    }
+  },
+
+  "deliveryTransitionCarrierPackageId": "Delivery #{deliveryId}",
+  "@deliveryTransitionCarrierPackageId": {
+    "placeholders": {
+      "deliveryId": { "type": "int" }
+    }
+  } ,
+  "deliveryTransitionReqCarrier": "Carrier assigned",
+  "deliveryTransitionReqCarrierDesc": "A carrier must accept this delivery before it can ship.",
+
+  "deliveryDetailFieldInvoiceOverdue": "{days, plural, =1{Overdue 1 day} other{Overdue {days} days}}"
+  
+  
+  
+  
+  
 
 
   

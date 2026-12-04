@@ -2955,7 +2955,43 @@
   "scanToPayLabel": "امسح للدفع",
 
   "paymentQrInvalidPayload": "الدفع غير صالح",
-  "paymentQrSelfPay": "ادفع لنفسك"
+  "paymentQrSelfPay": "ادفع لنفسك",
+
+  "deliveryDetailSectionBroker": "وسيط التوصيل",
+  "deliveryDetailFieldRecipientPerson": "المستلم (شخص)",
+  "deliveryDetailFieldRecipientProvider": "المستلم (مزوّد)",
+  "deliveryDetailFieldBrokerName": "اسم وسيط التوصيل",
+  "deliveryDetailFieldBrokerLabel": "تسمية وسيط التوصيل",
+  "deliveryDetailFieldBrokerVerified": "التحقق",
+  "deliveryDetailFieldBrokerWalletId": "معرّف محفظة الوسيط",
+  "deliveryDetailBrokerVerifiedYes": "موثّق",
+  "deliveryDetailBrokerVerifiedNo": "غير موثّق",
+  "deliveryDetailBrokerFallback": "وسيط توصيل",
+  "deliveryDetailFieldInvoiceIssued": "تاريخ الإصدار",
+  "deliveryDetailFieldInvoiceDue": "تاريخ الاستحقاق",
+  "deliveryDetailFieldInvoiceSubtotal": "المجموع الفرعي",
+  "deliveryDetailFieldInvoiceTax": "الضريبة",
+  "deliveryDetailFieldInvoiceDiscount": "الخصم",
+  "deliveryDetailFieldInvoiceAdditional": "رسوم إضافية",
+  "deliveryDetailFieldProviderName": "اسم المزوّد",
+  "deliveryDetailFieldProviderUserId": "معرّف مستخدم المزوّد",
+  "deliveryDetailFieldProviderWalletId": "معرّف محفظة المزوّد",
+  "deliveryDetailFieldProviderTypeId": "معرّف نوع المزوّد",
+  "deliveryDetailProviderFallback": "مزوّد التوصيل",
+  "invoiceStatusCancelled": "ملغاة",
+
+  "deliveryTransitionCarrierHeading": "في انتظار الناقل",
+  "deliveryTransitionCarrierBody": "اعرض رمز QR هذا على الناقل. سيقوم بمسحه لقبول هذه التوصيل.",
+  "deliveryTransitionCarrierShare": "مشاركة",
+  "deliveryTransitionCarrierCopy": "نسخ الرابط",
+  "deliveryTransitionCarrierCopied": "تم النسخ",
+  "deliveryTransitionCarrierShared": "تمت المشاركة",
+  "deliveryTransitionReqCarrier": "تم تعيين الناقل",
+  "deliveryTransitionCarrierShareSubject": "التوصيل رقم {deliveryId} — قبول كناقل",
+  "deliveryTransitionCarrierShareText": "التوصيل رقم {deliveryId} ({packageCount} طرود). افتح هذا الرابط لقبول كناقل:\n{payload}",
+  "deliveryTransitionCarrierPackageId": "التوصيل رقم {deliveryId}",
+  "deliveryTransitionReqCarrierDesc": "يجب أن يقبل ناقل هذه التوصيل قبل أن يتم شحنها.",
+  "deliveryDetailFieldInvoiceOverdue": "{days, plural, =1{متأخرة بيوم واحد} other{متأخرة بـ {days} أيام}}"
 
   
 }

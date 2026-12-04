@@ -8422,4 +8422,123 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get paymentQrSelfPay => 'ادفع لنفسك';
+
+  @override
+  String get deliveryDetailSectionBroker => 'وسيط التوصيل';
+
+  @override
+  String get deliveryDetailFieldRecipientPerson => 'المستلم (شخص)';
+
+  @override
+  String get deliveryDetailFieldRecipientProvider => 'المستلم (مزوّد)';
+
+  @override
+  String get deliveryDetailFieldBrokerName => 'اسم وسيط التوصيل';
+
+  @override
+  String get deliveryDetailFieldBrokerLabel => 'تسمية وسيط التوصيل';
+
+  @override
+  String get deliveryDetailFieldBrokerVerified => 'التحقق';
+
+  @override
+  String get deliveryDetailFieldBrokerWalletId => 'معرّف محفظة الوسيط';
+
+  @override
+  String get deliveryDetailBrokerVerifiedYes => 'موثّق';
+
+  @override
+  String get deliveryDetailBrokerVerifiedNo => 'غير موثّق';
+
+  @override
+  String get deliveryDetailBrokerFallback => 'وسيط توصيل';
+
+  @override
+  String get deliveryDetailFieldInvoiceIssued => 'تاريخ الإصدار';
+
+  @override
+  String get deliveryDetailFieldInvoiceDue => 'تاريخ الاستحقاق';
+
+  @override
+  String get deliveryDetailFieldInvoiceSubtotal => 'المجموع الفرعي';
+
+  @override
+  String get deliveryDetailFieldInvoiceTax => 'الضريبة';
+
+  @override
+  String get deliveryDetailFieldInvoiceDiscount => 'الخصم';
+
+  @override
+  String get deliveryDetailFieldInvoiceAdditional => 'رسوم إضافية';
+
+  @override
+  String get deliveryDetailFieldProviderName => 'اسم المزوّد';
+
+  @override
+  String get deliveryDetailFieldProviderUserId => 'معرّف مستخدم المزوّد';
+
+  @override
+  String get deliveryDetailFieldProviderWalletId => 'معرّف محفظة المزوّد';
+
+  @override
+  String get deliveryDetailFieldProviderTypeId => 'معرّف نوع المزوّد';
+
+  @override
+  String get deliveryDetailProviderFallback => 'مزوّد التوصيل';
+
+  @override
+  String get invoiceStatusCancelled => 'ملغاة';
+
+  @override
+  String get deliveryTransitionCarrierHeading => 'في انتظار الناقل';
+
+  @override
+  String get deliveryTransitionCarrierBody =>
+      'اعرض رمز QR هذا على الناقل. سيقوم بمسحه لقبول هذه التوصيل.';
+
+  @override
+  String get deliveryTransitionCarrierShare => 'مشاركة';
+
+  @override
+  String get deliveryTransitionCarrierCopy => 'نسخ الرابط';
+
+  @override
+  String get deliveryTransitionCarrierCopied => 'تم النسخ';
+
+  @override
+  String get deliveryTransitionCarrierShared => 'تمت المشاركة';
+
+  @override
+  String deliveryTransitionCarrierShareSubject(int deliveryId) {
+    return 'التوصيل رقم $deliveryId — قبول كناقل';
+  }
+
+  @override
+  String deliveryTransitionCarrierShareText(
+      int deliveryId, int packageCount, String payload) {
+    return 'التوصيل رقم $deliveryId ($packageCount طرود). افتح هذا الرابط لقبول كناقل:\n$payload';
+  }
+
+  @override
+  String deliveryTransitionCarrierPackageId(int deliveryId) {
+    return 'التوصيل رقم $deliveryId';
+  }
+
+  @override
+  String get deliveryTransitionReqCarrier => 'تم تعيين الناقل';
+
+  @override
+  String get deliveryTransitionReqCarrierDesc =>
+      'يجب أن يقبل ناقل هذه التوصيل قبل أن يتم شحنها.';
+
+  @override
+  String deliveryDetailFieldInvoiceOverdue(num days) {
+    String _temp0 = intl.Intl.pluralLogic(
+      days,
+      locale: localeName,
+      other: 'متأخرة بـ $days أيام',
+      one: 'متأخرة بيوم واحد',
+    );
+    return '$_temp0';
+  }
 }

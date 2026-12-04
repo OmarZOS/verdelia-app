@@ -8590,4 +8590,127 @@ class AppLocalizationsFr extends AppLocalizations {
 
   @override
   String get paymentQrSelfPay => 'Payer pour vous-même';
+
+  @override
+  String get deliveryDetailSectionBroker => 'Transporteur';
+
+  @override
+  String get deliveryDetailFieldRecipientPerson => 'Destinataire (personne)';
+
+  @override
+  String get deliveryDetailFieldRecipientProvider =>
+      'Destinataire (fournisseur)';
+
+  @override
+  String get deliveryDetailFieldBrokerName => 'Nom du transporteur';
+
+  @override
+  String get deliveryDetailFieldBrokerLabel => 'Libellé du transporteur';
+
+  @override
+  String get deliveryDetailFieldBrokerVerified => 'Vérification';
+
+  @override
+  String get deliveryDetailFieldBrokerWalletId =>
+      'ID portefeuille transporteur';
+
+  @override
+  String get deliveryDetailBrokerVerifiedYes => 'Vérifié';
+
+  @override
+  String get deliveryDetailBrokerVerifiedNo => 'Non vérifié';
+
+  @override
+  String get deliveryDetailBrokerFallback => 'Transporteur de livraison';
+
+  @override
+  String get deliveryDetailFieldInvoiceIssued => 'Émise le';
+
+  @override
+  String get deliveryDetailFieldInvoiceDue => 'Échéance';
+
+  @override
+  String get deliveryDetailFieldInvoiceSubtotal => 'Sous-total';
+
+  @override
+  String get deliveryDetailFieldInvoiceTax => 'Taxe';
+
+  @override
+  String get deliveryDetailFieldInvoiceDiscount => 'Remise';
+
+  @override
+  String get deliveryDetailFieldInvoiceAdditional => 'Frais supplémentaires';
+
+  @override
+  String get deliveryDetailFieldProviderName => 'Nom du fournisseur';
+
+  @override
+  String get deliveryDetailFieldProviderUserId => 'ID utilisateur fournisseur';
+
+  @override
+  String get deliveryDetailFieldProviderWalletId =>
+      'ID portefeuille fournisseur';
+
+  @override
+  String get deliveryDetailFieldProviderTypeId => 'ID type de fournisseur';
+
+  @override
+  String get deliveryDetailProviderFallback => 'Fournisseur de livraison';
+
+  @override
+  String get invoiceStatusCancelled => 'Annulée';
+
+  @override
+  String get deliveryTransitionCarrierHeading =>
+      'En attente d\'un transporteur';
+
+  @override
+  String get deliveryTransitionCarrierBody =>
+      'Présentez ce QR code au transporteur. Il le scanne pour accepter cette livraison.';
+
+  @override
+  String get deliveryTransitionCarrierShare => 'Partager';
+
+  @override
+  String get deliveryTransitionCarrierCopy => 'Copier le lien';
+
+  @override
+  String get deliveryTransitionCarrierCopied => 'Copié';
+
+  @override
+  String get deliveryTransitionCarrierShared => 'Partagé';
+
+  @override
+  String deliveryTransitionCarrierShareSubject(int deliveryId) {
+    return 'Livraison n°$deliveryId — accepter en tant que transporteur';
+  }
+
+  @override
+  String deliveryTransitionCarrierShareText(
+      int deliveryId, int packageCount, String payload) {
+    return 'Livraison n°$deliveryId ($packageCount colis). Ouvrez ce lien pour accepter en tant que transporteur :\n$payload';
+  }
+
+  @override
+  String deliveryTransitionCarrierPackageId(int deliveryId) {
+    return 'Livraison n°$deliveryId';
+  }
+
+  @override
+  String get deliveryTransitionReqCarrier => 'Transporteur assigné';
+
+  @override
+  String get deliveryTransitionReqCarrierDesc =>
+      'Un transporteur doit accepter cette livraison avant qu\'elle puisse être expédiée.';
+
+  @override
+  String deliveryDetailFieldInvoiceOverdue(num days) {
+    String _temp0 = intl.Intl.pluralLogic(
+      days,
+      locale: localeName,
+      other: 'En retard de $days jours',
+      one: 'En retard de 1 jour',
+    );
+    return '$_temp0';
+  }
 }

@@ -15778,6 +15778,211 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Pay for yourself'**
   String get paymentQrSelfPay;
+
+  /// No description provided for @deliveryDetailSectionBroker.
+  ///
+  /// In en, this message translates to:
+  /// **'Broker'**
+  String get deliveryDetailSectionBroker;
+
+  /// No description provided for @deliveryDetailFieldRecipientPerson.
+  ///
+  /// In en, this message translates to:
+  /// **'Recipient person'**
+  String get deliveryDetailFieldRecipientPerson;
+
+  /// No description provided for @deliveryDetailFieldRecipientProvider.
+  ///
+  /// In en, this message translates to:
+  /// **'Recipient provider'**
+  String get deliveryDetailFieldRecipientProvider;
+
+  /// No description provided for @deliveryDetailFieldBrokerName.
+  ///
+  /// In en, this message translates to:
+  /// **'Broker name'**
+  String get deliveryDetailFieldBrokerName;
+
+  /// No description provided for @deliveryDetailFieldBrokerLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Broker label'**
+  String get deliveryDetailFieldBrokerLabel;
+
+  /// No description provided for @deliveryDetailFieldBrokerVerified.
+  ///
+  /// In en, this message translates to:
+  /// **'Verification'**
+  String get deliveryDetailFieldBrokerVerified;
+
+  /// No description provided for @deliveryDetailFieldBrokerWalletId.
+  ///
+  /// In en, this message translates to:
+  /// **'Broker wallet ID'**
+  String get deliveryDetailFieldBrokerWalletId;
+
+  /// No description provided for @deliveryDetailBrokerVerifiedYes.
+  ///
+  /// In en, this message translates to:
+  /// **'Verified'**
+  String get deliveryDetailBrokerVerifiedYes;
+
+  /// No description provided for @deliveryDetailBrokerVerifiedNo.
+  ///
+  /// In en, this message translates to:
+  /// **'Not verified'**
+  String get deliveryDetailBrokerVerifiedNo;
+
+  /// No description provided for @deliveryDetailBrokerFallback.
+  ///
+  /// In en, this message translates to:
+  /// **'Delivery broker'**
+  String get deliveryDetailBrokerFallback;
+
+  /// No description provided for @deliveryDetailFieldInvoiceIssued.
+  ///
+  /// In en, this message translates to:
+  /// **'Issued on'**
+  String get deliveryDetailFieldInvoiceIssued;
+
+  /// No description provided for @deliveryDetailFieldInvoiceDue.
+  ///
+  /// In en, this message translates to:
+  /// **'Due on'**
+  String get deliveryDetailFieldInvoiceDue;
+
+  /// No description provided for @deliveryDetailFieldInvoiceSubtotal.
+  ///
+  /// In en, this message translates to:
+  /// **'Subtotal'**
+  String get deliveryDetailFieldInvoiceSubtotal;
+
+  /// No description provided for @deliveryDetailFieldInvoiceTax.
+  ///
+  /// In en, this message translates to:
+  /// **'Tax'**
+  String get deliveryDetailFieldInvoiceTax;
+
+  /// No description provided for @deliveryDetailFieldInvoiceDiscount.
+  ///
+  /// In en, this message translates to:
+  /// **'Discount'**
+  String get deliveryDetailFieldInvoiceDiscount;
+
+  /// No description provided for @deliveryDetailFieldInvoiceAdditional.
+  ///
+  /// In en, this message translates to:
+  /// **'Additional charges'**
+  String get deliveryDetailFieldInvoiceAdditional;
+
+  /// No description provided for @deliveryDetailFieldProviderName.
+  ///
+  /// In en, this message translates to:
+  /// **'Provider name'**
+  String get deliveryDetailFieldProviderName;
+
+  /// No description provided for @deliveryDetailFieldProviderUserId.
+  ///
+  /// In en, this message translates to:
+  /// **'Provider user ID'**
+  String get deliveryDetailFieldProviderUserId;
+
+  /// No description provided for @deliveryDetailFieldProviderWalletId.
+  ///
+  /// In en, this message translates to:
+  /// **'Provider wallet ID'**
+  String get deliveryDetailFieldProviderWalletId;
+
+  /// No description provided for @deliveryDetailFieldProviderTypeId.
+  ///
+  /// In en, this message translates to:
+  /// **'Provider type ID'**
+  String get deliveryDetailFieldProviderTypeId;
+
+  /// No description provided for @deliveryDetailProviderFallback.
+  ///
+  /// In en, this message translates to:
+  /// **'Delivery provider'**
+  String get deliveryDetailProviderFallback;
+
+  /// No description provided for @invoiceStatusCancelled.
+  ///
+  /// In en, this message translates to:
+  /// **'Cancelled'**
+  String get invoiceStatusCancelled;
+
+  /// No description provided for @deliveryTransitionCarrierHeading.
+  ///
+  /// In en, this message translates to:
+  /// **'Waiting for a carrier'**
+  String get deliveryTransitionCarrierHeading;
+
+  /// No description provided for @deliveryTransitionCarrierBody.
+  ///
+  /// In en, this message translates to:
+  /// **'Show this QR to the carrier. They scan it to accept this delivery.'**
+  String get deliveryTransitionCarrierBody;
+
+  /// No description provided for @deliveryTransitionCarrierShare.
+  ///
+  /// In en, this message translates to:
+  /// **'Share'**
+  String get deliveryTransitionCarrierShare;
+
+  /// No description provided for @deliveryTransitionCarrierCopy.
+  ///
+  /// In en, this message translates to:
+  /// **'Copy link'**
+  String get deliveryTransitionCarrierCopy;
+
+  /// No description provided for @deliveryTransitionCarrierCopied.
+  ///
+  /// In en, this message translates to:
+  /// **'Copied'**
+  String get deliveryTransitionCarrierCopied;
+
+  /// No description provided for @deliveryTransitionCarrierShared.
+  ///
+  /// In en, this message translates to:
+  /// **'Shared'**
+  String get deliveryTransitionCarrierShared;
+
+  /// No description provided for @deliveryTransitionCarrierShareSubject.
+  ///
+  /// In en, this message translates to:
+  /// **'Delivery #{deliveryId} — accept as carrier'**
+  String deliveryTransitionCarrierShareSubject(int deliveryId);
+
+  /// No description provided for @deliveryTransitionCarrierShareText.
+  ///
+  /// In en, this message translates to:
+  /// **'Delivery #{deliveryId} ({packageCount} packages). Open this link to accept as carrier:\n{payload}'**
+  String deliveryTransitionCarrierShareText(
+      int deliveryId, int packageCount, String payload);
+
+  /// No description provided for @deliveryTransitionCarrierPackageId.
+  ///
+  /// In en, this message translates to:
+  /// **'Delivery #{deliveryId}'**
+  String deliveryTransitionCarrierPackageId(int deliveryId);
+
+  /// No description provided for @deliveryTransitionReqCarrier.
+  ///
+  /// In en, this message translates to:
+  /// **'Carrier assigned'**
+  String get deliveryTransitionReqCarrier;
+
+  /// No description provided for @deliveryTransitionReqCarrierDesc.
+  ///
+  /// In en, this message translates to:
+  /// **'A carrier must accept this delivery before it can ship.'**
+  String get deliveryTransitionReqCarrierDesc;
+
+  /// No description provided for @deliveryDetailFieldInvoiceOverdue.
+  ///
+  /// In en, this message translates to:
+  /// **'{days, plural, =1{Overdue 1 day} other{Overdue {days} days}}'**
+  String deliveryDetailFieldInvoiceOverdue(num days);
 }
 
 class _AppLocalizationsDelegate

@@ -1,10 +1,56 @@
 // lib/provider_store/components/delivery/DeliveryTransitionSheet.dart
 import 'package:event/delivery_change_notifier.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:provider_store/components/delivery/DeliveryDetailsSheet.dart';
+import 'package:share_plus/share_plus.dart';
+import 'package:ui/components/qr/qr_display.dart';
 import 'package:verdelia_core/business/Delivery.dart';
 import 'package:verdelia_localizations/gen_l10n/app_localizations.dart';
 import 'package:provider/provider.dart';
-import 'package:provider_store/components/delivery/DeliveryDetailsSheet.dart';
+
+enum DeliveryDetailsFocus {
+  recipient,
+  destination,
+  packages,
+  products,
+  shipping,
+  additional,
+}
+// ============================================================================
+// CARRIER ACCEPTANCE PAYLOAD
+// ============================================================================
+
+/// Build the payload embedded in the carrier-acceptance QR.
+///
+/// Encoded as a `verdelia://` URI so the scanner can pull fields by
+/// name without brittle substring math. The `v` param versions the
+/// shape — the accept flow on the receiving side can branch on it
+/// if the format ever changes.
+String carrierAcceptancePayload(Delivery d) {
+  final params = <String, String>{
+    'v': '1',
+    'id': d.idDelivery.toString(),
+    if (d.deliveryProviderId != null)
+      'provider': d.deliveryProviderId!.toString(),
+    if (d.deliveryPackageCount != null)
+      'packages': d.deliveryPackageCount!.toString(),
+    if (d.deliveryTotalWeight != null)
+      'weight': d.deliveryTotalWeight!.toString(),
+    if (d.deliveryFee != null) 'fee': d.deliveryFee!.toString(),
+    if (d.deliveryShippingMethod != null) 'method': d.deliveryShippingMethod!,
+  };
+  return Uri(
+    scheme: 'verdelia',
+    host: 'delivery',
+    path: '/accept',
+    queryParameters: params,
+  ).toString();
+}
+
+// ============================================================================
+// DELIVERY ACTION
+// ============================================================================
 
 /// Describes one named delivery action the UI can request.
 ///
@@ -25,7 +71,7 @@ enum DeliveryAction {
   refund;
 
   bool isApplicableTo(Delivery delivery) {
-    final status = delivery.delivery_status;
+    final status = delivery.deliveryStatus;
     switch (this) {
       case DeliveryAction.accept:
         return status == DeliveryStatus.pending;
@@ -80,8 +126,7 @@ enum DeliveryAction {
     }
   }
 
-  /// Localized verb for the action. Called from the UI with the
-  /// current [AppLocalizations] instance.
+  /// Localized verb for the action.
   String verb(AppLocalizations l10n) {
     switch (this) {
       case DeliveryAction.accept:
@@ -143,13 +188,13 @@ enum DeliveryAction {
   }
 }
 
+// ============================================================================
+// TRANSITION REQUIREMENT
+// ============================================================================
+
 /// One required precondition for a transition. When unsatisfied, the
 /// transition sheet renders a "Fix" button that opens the edit sheet
 /// with the relevant section focused.
-///
-/// The `label` and `description` are localized keys wrapped in a small
-/// resolver function. Building the requirements needs a
-/// [AppLocalizations] instance, so `_requirements(l10n)` takes one.
 class DeliveryTransitionRequirement {
   final String label;
   final String? description;
@@ -166,19 +211,18 @@ class DeliveryTransitionRequirement {
   bool get fixable => fixTarget != null;
 }
 
+// ============================================================================
+// TRANSITION SHEET
+// ============================================================================
+
 /// The transition sheet. Reads the delivery live from the notifier so
-/// the requirements checklist updates the moment a fix is applied. Any
-/// unmet requirement exposes a "Fix" affordance that opens the edit
-/// sheet scoped to the missing piece.
+/// the requirements checklist updates the moment a fix is applied.
+///
+/// For `ship`, when no carrier is assigned yet, the sheet renders a
+/// QR + share card that lets someone else scan and accept the role.
 class DeliveryTransitionSheet extends StatefulWidget {
   final DeliveryChangeNotifier notifier;
-
-  /// Starting delivery. The sheet reads the live value from the
-  /// notifier on every build; this is only used for the initial id.
   final Delivery delivery;
-
-  /// Which action to perform. If null, the sheet picks the next legal
-  /// forward action.
   final DeliveryAction? action;
 
   const DeliveryTransitionSheet({
@@ -213,8 +257,13 @@ class _DeliveryTransitionSheetState extends State<DeliveryTransitionSheet> {
   }
 
   Delivery get _live =>
-      widget.notifier.getDeliveryByIdSync(widget.delivery.id_delivery) ??
+      widget.notifier.getDeliveryByIdSync(widget.delivery.idDelivery) ??
       widget.delivery;
+
+  /// True when the current action needs a carrier to be assigned via
+  /// the QR flow before it can proceed.
+  bool get _requiresCarrierQr =>
+      _action == DeliveryAction.ship && (_live.carryingUserId ?? 0) == 0;
 
   /// Requirements for the current action, with localized labels and
   /// descriptions.
@@ -226,10 +275,10 @@ class _DeliveryTransitionSheetState extends State<DeliveryTransitionSheet> {
             label: l10n.deliveryTransitionReqRecipient,
             description: l10n.deliveryTransitionReqRecipientDesc,
             satisfied: (d) =>
-                (d.recipient_person > 0) ||
-                (d.recipient_provider > 0) ||
-                ((d.delivery_address_id ?? 0) > 0) ||
-                ((d.delivery_current_address_id ?? 0) > 0),
+                ((d.recipientPersonId ?? 0) > 0) ||
+                ((d.recipientProviderId ?? 0) > 0) ||
+                ((d.addressId ?? 0) > 0) ||
+                ((d.currentAddressId ?? 0) > 0),
             fixTarget: DeliveryDetailsFocus.recipient,
           ),
         ];
@@ -239,15 +288,15 @@ class _DeliveryTransitionSheetState extends State<DeliveryTransitionSheet> {
           DeliveryTransitionRequirement(
             label: l10n.deliveryTransitionReqRecipient,
             satisfied: (d) =>
-                (d.recipient_person > 0) ||
-                (d.recipient_provider > 0) ||
-                ((d.delivery_address_id ?? 0) > 0),
+                ((d.recipientPersonId ?? 0) > 0) ||
+                ((d.recipientProviderId ?? 0) > 0) ||
+                ((d.deliveryAddress?.idAddress ?? 0) > 0),
             fixTarget: DeliveryDetailsFocus.recipient,
           ),
           DeliveryTransitionRequirement(
             label: l10n.deliveryTransitionReqPackages,
             description: l10n.deliveryTransitionReqPackagesDesc,
-            satisfied: (d) => (d.delivery_package_count ?? 0) > 0,
+            satisfied: (d) => (d.deliveryPackageCount ?? 0) > 0,
             fixTarget: DeliveryDetailsFocus.packages,
           ),
         ];
@@ -256,12 +305,14 @@ class _DeliveryTransitionSheetState extends State<DeliveryTransitionSheet> {
         return [
           DeliveryTransitionRequirement(
             label: l10n.deliveryTransitionReqProvider,
-            satisfied: (d) => (d.delivery_provider_id ?? 0) > 0,
+            satisfied: (d) => (d.deliveryProviderId ?? 0) > 0,
           ),
           DeliveryTransitionRequirement(
-            label: l10n.deliveryTransitionReqCarrierAccepted,
-            description: l10n.deliveryTransitionReqCarrierAcceptedDesc,
-            satisfied: (_) => true,
+            label: l10n.deliveryTransitionReqCarrier,
+            description: l10n.deliveryTransitionReqCarrierDesc,
+            satisfied: (d) => (d.carryingUserId ?? 0) > 0,
+            // No fixTarget: the fix is the QR card rendered above,
+            // not the edit sheet.
           ),
         ];
 
@@ -278,7 +329,7 @@ class _DeliveryTransitionSheetState extends State<DeliveryTransitionSheet> {
         return [
           DeliveryTransitionRequirement(
             label: l10n.deliveryTransitionReqDestination,
-            satisfied: (d) => (d.delivery_address_id ?? 0) > 0,
+            satisfied: (d) => (d.deliveryAddress?.idAddress ?? 0) > 0,
             fixTarget: DeliveryDetailsFocus.destination,
           ),
         ];
@@ -304,23 +355,23 @@ class _DeliveryTransitionSheetState extends State<DeliveryTransitionSheet> {
     final notifier = widget.notifier;
     final live = _live;
 
-    final providerId = live.delivery_provider_id ?? notifier.currentProviderId;
+    final providerId = live.deliveryProviderId ?? notifier.currentProviderId;
 
     final initialProductIds = <int>{};
-    for (final item in live.orderItems) {
-      final id = item.orderedProductId ?? 0;
-      if (id <= 0) continue;
-      final embedded = item.orderedProduct;
-      if (embedded != null &&
-          embedded.idProduct != null &&
-          embedded.idProduct! > 0) {
-        if (providerId <= 0 || embedded.productProviderId == providerId) {
-          initialProductIds.add(embedded.idProduct!);
-        }
-      } else {
-        initialProductIds.add(id);
-      }
-    }
+    // for (final item in live.orderItems) {
+    //   final id = item.orderedProductId ?? 0;
+    //   if (id <= 0) continue;
+    //   final embedded = item.orderedProduct;
+    //   if (embedded != null &&
+    //       embedded.idProduct != null &&
+    //       embedded.idProduct! > 0) {
+    //     if (providerId <= 0 || embedded.productProviderId == providerId) {
+    //       initialProductIds.add(embedded.idProduct!);
+    //     }
+    //   } else {
+    //     initialProductIds.add(id);
+    //   }
+    // }
 
     if (!mounted) return;
 
@@ -360,7 +411,7 @@ class _DeliveryTransitionSheetState extends State<DeliveryTransitionSheet> {
   }
 
   Future<bool> _run() async {
-    final id = widget.delivery.id_delivery;
+    final id = widget.delivery.idDelivery;
     switch (_action) {
       case DeliveryAction.accept:
         return widget.notifier.acceptDelivery(id);
@@ -397,9 +448,8 @@ class _DeliveryTransitionSheetState extends State<DeliveryTransitionSheet> {
 
     return Consumer<DeliveryChangeNotifier>(
       builder: (context, notifier, _) {
-        final live =
-            notifier.getDeliveryByIdSync(widget.delivery.id_delivery) ??
-                widget.delivery;
+        final live = notifier.getDeliveryByIdSync(widget.delivery.idDelivery) ??
+            widget.delivery;
         return _buildSheet(context, live, l10n);
       },
     );
@@ -471,7 +521,7 @@ class _DeliveryTransitionSheetState extends State<DeliveryTransitionSheet> {
                       ),
                       const SizedBox(height: 2),
                       Text(
-                        l10n.deliveryTransitionDeliveryId(live.id_delivery),
+                        l10n.deliveryTransitionDeliveryId(live.idDelivery),
                         style: theme.textTheme.bodySmall?.copyWith(
                           color: cs.onSurfaceVariant,
                         ),
@@ -483,12 +533,20 @@ class _DeliveryTransitionSheetState extends State<DeliveryTransitionSheet> {
             ),
             const SizedBox(height: 20),
             _StateTransitionPreview(
-              from: live.delivery_status,
+              from: live.deliveryStatus,
               to: _action.targetStatus!,
               accent: accent,
               l10n: l10n,
             ),
             const SizedBox(height: 20),
+            if (_requiresCarrierQr) ...[
+              _CarrierAcceptanceCard(
+                delivery: live,
+                notifier: widget.notifier,
+                l10n: l10n,
+              ),
+              const SizedBox(height: 20),
+            ],
             if (requirements.isNotEmpty) ...[
               Text(
                 allMet
@@ -576,6 +634,236 @@ class _DeliveryTransitionSheetState extends State<DeliveryTransitionSheet> {
 }
 
 // ============================================================================
+// CARRIER ACCEPTANCE CARD
+// ============================================================================
+
+class _CarrierAcceptanceCard extends StatelessWidget {
+  final Delivery delivery;
+  final DeliveryChangeNotifier notifier;
+  final AppLocalizations l10n;
+
+  const _CarrierAcceptanceCard({
+    required this.delivery,
+    required this.notifier,
+    required this.l10n,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
+    final payload = carrierAcceptancePayload(delivery);
+
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: cs.primaryContainer.withOpacity(0.25),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: cs.primary.withOpacity(0.3)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Icon(Icons.qr_code_2_rounded, size: 20, color: cs.primary),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  l10n.deliveryTransitionCarrierHeading,
+                  style: theme.textTheme.titleSmall?.copyWith(
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+              IconButton(
+                icon: const Icon(Icons.refresh_rounded, size: 20),
+                tooltip: l10n.deliveryDetailRefreshTooltip,
+                onPressed: () =>
+                    notifier.reconcileDelivery(delivery.idDelivery),
+              ),
+            ],
+          ),
+          const SizedBox(height: 4),
+          Text(
+            l10n.deliveryTransitionCarrierBody,
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: cs.onSurfaceVariant,
+            ),
+          ),
+          const SizedBox(height: 16),
+          Center(
+            child: Container(
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(
+                  color: cs.outlineVariant.withOpacity(0.4),
+                ),
+              ),
+              child: QrDisplay(
+                data: payload,
+                size: 180,
+                paddingRatio: 0,
+                moduleColor: Colors.black,
+                backgroundColor: Colors.white,
+              ),
+            ),
+          ),
+          const SizedBox(height: 16),
+          _PackageSummary(delivery: delivery, l10n: l10n),
+          const SizedBox(height: 16),
+          Row(
+            children: [
+              Expanded(
+                child: OutlinedButton.icon(
+                  onPressed: () => _sharePayload(context, payload),
+                  icon: const Icon(Icons.share_outlined, size: 18),
+                  label: Text(l10n.deliveryTransitionCarrierShare),
+                  style: OutlinedButton.styleFrom(
+                    padding: const EdgeInsets.symmetric(vertical: 12),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: FilledButton.tonalIcon(
+                  onPressed: () => _copyPayload(context, payload),
+                  icon: const Icon(Icons.copy_rounded, size: 18),
+                  label: Text(l10n.deliveryTransitionCarrierCopy),
+                  style: FilledButton.styleFrom(
+                    padding: const EdgeInsets.symmetric(vertical: 12),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _sharePayload(BuildContext context, String payload) async {
+    final text = l10n.deliveryTransitionCarrierShareText(
+      delivery.idDelivery,
+      delivery.deliveryPackageCount ?? 0,
+      payload,
+    );
+
+    await Share.share(
+      text,
+      subject: l10n.deliveryTransitionCarrierShareSubject(
+        delivery.idDelivery,
+      ),
+    );
+    if (!context.mounted) return;
+    _toast(context, l10n.deliveryTransitionCarrierShared);
+  }
+
+  Future<void> _copyPayload(BuildContext context, String payload) async {
+    await Clipboard.setData(ClipboardData(text: payload));
+    if (!context.mounted) return;
+    _toast(context, l10n.deliveryTransitionCarrierCopied);
+  }
+
+  void _toast(BuildContext context, String msg) {
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(msg),
+          behavior: SnackBarBehavior.floating,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(12),
+          ),
+          margin: const EdgeInsets.all(12),
+        ),
+      );
+  }
+}
+
+class _PackageSummary extends StatelessWidget {
+  final Delivery delivery;
+  final AppLocalizations l10n;
+
+  const _PackageSummary({required this.delivery, required this.l10n});
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
+
+    final chips = <Widget>[
+      _chip(
+        cs,
+        theme,
+        Icons.tag_rounded,
+        l10n.deliveryTransitionCarrierPackageId(delivery.idDelivery),
+      ),
+      if ((delivery.deliveryPackageCount ?? 0) > 0)
+        _chip(
+          cs,
+          theme,
+          Icons.inventory_2_outlined,
+          l10n.deliveryDetailPackageCount(delivery.deliveryPackageCount!),
+        ),
+      if (delivery.deliveryTotalWeight != null)
+        _chip(
+          cs,
+          theme,
+          Icons.scale_outlined,
+          l10n.deliveryDetailWeightKg(
+            delivery.deliveryTotalWeight!.toStringAsFixed(2),
+          ),
+        ),
+    ];
+
+    return Wrap(
+      spacing: 8,
+      runSpacing: 8,
+      children: chips,
+    );
+  }
+
+  Widget _chip(
+    ColorScheme cs,
+    ThemeData theme,
+    IconData icon,
+    String label,
+  ) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      decoration: BoxDecoration(
+        color: cs.surface,
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: cs.outlineVariant.withOpacity(0.5)),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 14, color: cs.onSurfaceVariant),
+          const SizedBox(width: 6),
+          Text(
+            label,
+            style: theme.textTheme.labelSmall?.copyWith(
+              fontWeight: FontWeight.w600,
+              color: cs.onSurface,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+// ============================================================================
 // SUB-WIDGETS
 // ============================================================================
 
@@ -647,7 +935,6 @@ class _StateTransitionPreview extends StatelessWidget {
     );
   }
 
-  /// Localized label for a [DeliveryStatus].
   static String _deliveryStatusLabel(
     DeliveryStatus s,
     AppLocalizations l10n,
@@ -678,7 +965,6 @@ class _StateTransitionPreview extends StatelessWidget {
     }
   }
 
-  /// Localized label for a wire-format target status string.
   static String _targetStatusLabel(String wire, AppLocalizations l10n) {
     return _deliveryStatusLabel(DeliveryStatus.fromWire(wire), l10n);
   }

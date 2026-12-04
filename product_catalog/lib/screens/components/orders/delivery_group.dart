@@ -1,3 +1,4 @@
+import 'package:verdelia_core/business/Delivery.dart';
 import 'package:verdelia_core/business/finance/OrderedItem.dart';
 
 /// A single delivery and the ordered items that share it.
@@ -7,7 +8,7 @@ import 'package:verdelia_core/business/finance/OrderedItem.dart';
 /// render them without a delivery header (in a "Items" section that
 /// follows the delivery blocks).
 class DeliveryGroup {
-  final OrderItemDelivery? delivery;
+  final Delivery? delivery;
   final List<OrderedItem> items;
 
   const DeliveryGroup({required this.delivery, required this.items});

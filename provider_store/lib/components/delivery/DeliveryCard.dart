@@ -2,11 +2,35 @@
 
 import 'package:decimal/decimal.dart';
 import 'package:flutter/material.dart';
+import 'package:provider_store/components/orders/details/delivery_details_screen.dart';
 import 'package:verdelia_core/business/Delivery.dart';
 import 'package:event/delivery_change_notifier.dart';
 import 'package:verdelia_localizations/gen_l10n/app_localizations.dart';
-import 'package:provider_store/components/orders/details/delivery_details_screen.dart';
 
+class DeliveryShippingConfig {
+  static String labelFor(String? method, AppLocalizations l10n) {
+    switch ((method ?? 'standard').toLowerCase()) {
+      case 'standard':
+        return l10n.shippingMethodStandard;
+      case 'express':
+        return l10n.shippingMethodExpress;
+      case 'overnight':
+        return l10n.shippingMethodOvernight;
+      case 'freight':
+        return l10n.shippingMethodFreight;
+      case 'pickup':
+        return l10n.shippingMethodPickup;
+      case 'courier':
+        return l10n.shippingMethodCourier;
+      case 'same_day':
+        return l10n.shippingMethodSameDay;
+      case 'international':
+        return l10n.shippingMethodInternational;
+      default:
+        return l10n.shippingMethodStandard;
+    }
+  }
+}
 // ============================================================================
 // DELIVERY CARD
 // ============================================================================
@@ -29,11 +53,11 @@ class DeliveryCard extends StatelessWidget {
     final cs = theme.colorScheme;
     final l10n = AppLocalizations.of(context)!;
     final status = DeliveryStatusConfig.fromStatus(
-      delivery.delivery_status.wireValue,
+      delivery.deliveryStatus.wireValue,
       l10n,
     );
 
-    final addr = delivery.delivery_address;
+    final addr = delivery.deliveryAddress;
     final hasAddress = addr != null;
 
     // Title = city + country (or street as fallback).
@@ -97,9 +121,9 @@ class DeliveryCard extends StatelessWidget {
                             children: [
                               _StatusPill(status: status),
                               const Spacer(),
-                              if (delivery.delivery_updated_at != null)
+                              if (delivery.updatedAt != null)
                                 _TimestampText(
-                                  timestamp: delivery.delivery_updated_at!,
+                                  timestamp: delivery.updatedAt!,
                                   l10n: l10n,
                                 ),
                             ],
@@ -157,11 +181,10 @@ class DeliveryCard extends StatelessWidget {
                           ),
 
                           // ── Row 4: goods description (optional) ──
-                          if (_hasText(
-                              delivery.delivery_goods_description)) ...[
+                          if (_hasText(delivery.deliveryGoodsDescription)) ...[
                             const SizedBox(height: 10),
                             _GoodsLine(
-                              text: delivery.delivery_goods_description!,
+                              text: delivery.deliveryGoodsDescription!,
                             ),
                           ],
                         ],
@@ -178,8 +201,8 @@ class DeliveryCard extends StatelessWidget {
                         // `Delivery.delivery_fee` is `Decimal?` after
                         // the Delivery migration. `_FeeBlock` accepts
                         // `Decimal`.
-                        if (delivery.delivery_fee != null)
-                          _FeeBlock(amount: delivery.delivery_fee!),
+                        if (delivery.hasFee)
+                          _FeeBlock(amount: delivery.deliveryFee!),
                         const Spacer(),
                         Icon(
                           Icons.chevron_right_rounded,
@@ -201,7 +224,7 @@ class DeliveryCard extends StatelessWidget {
   Future<void> _navigateToDetails(BuildContext context) async {
     final l10n = AppLocalizations.of(context)!;
     final fetchedDelivery = await notifier.getDeliveryById(
-      delivery.id_delivery,
+      delivery.idDelivery,
       forceRefresh: true,
     );
 
@@ -474,22 +497,22 @@ class _MetaRow extends StatelessWidget {
 
     final chips = <Widget>[];
 
-    if (delivery.delivery_package_count != null &&
-        delivery.delivery_package_count! > 0) {
+    if (delivery.deliveryPackageCount != null &&
+        delivery.deliveryPackageCount! > 0) {
       chips.add(_InfoChip(
         icon: Icons.inventory_2_outlined,
         label: l10n.deliveryDetailPackageCount(
-          delivery.delivery_package_count!,
+          delivery.deliveryPackageCount!,
         ),
         color: cs.primary,
       ));
     }
 
-    // `Delivery.delivery_total_weight` is `Decimal?` after the
+    // `Delivery.deliveryTotalWeight` is `Decimal?` after the
     // Delivery migration. `> Decimal.zero` replaces the old `> 0`
     // comparison; `toStringAsFixed(2)` produces the same two-decimal
     // string `double.toStringAsFixed(2)` did.
-    final Decimal? weight = delivery.delivery_total_weight;
+    final Decimal? weight = delivery.deliveryTotalWeight;
     if (weight != null && weight > Decimal.zero) {
       chips.add(_InfoChip(
         icon: Icons.monitor_weight_outlined,
@@ -512,7 +535,7 @@ class _MetaRow extends StatelessWidget {
   }
 
   String _shippingLabel(AppLocalizations l10n) {
-    switch (delivery.delivery_shipping_method.toLowerCase()) {
+    switch (delivery.deliveryShippingMethod.toString().toLowerCase()) {
       case 'express':
         return l10n.shippingMethodExpress;
       case 'overnight':

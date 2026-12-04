@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:provider_store/components/delivery/DeliveryListView.dart';
-import 'package:provider_store/components/delivery/DeliveryDetailsSheet.dart';
 import 'package:provider/provider.dart';
 import 'package:event/delivery_change_notifier.dart';
 import 'package:verdelia_core/business/Delivery.dart';
@@ -677,9 +676,7 @@ class _DeliveryTabbedViewState extends State<DeliveryTabbedView>
   // ==================== COUNT HELPERS ====================
 
   int _countForStatus(DeliveryStatus status) {
-    return _notifier.deliveries
-        .where((d) => d.delivery_status == status)
-        .length;
+    return _notifier.deliveries.where((d) => d.deliveryStatus == status).length;
   }
 
   String _statusLabel(DeliveryStatus status, AppLocalizations l10n) {

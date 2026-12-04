@@ -70,15 +70,16 @@ class OrderDetailsSheet extends StatelessWidget {
                 ],
               ),
               const SizedBox(height: 16),
-              if (order.hasExpandedInvoice)
-                Padding(
+              ...order.invoices.map(
+                (inv) => Padding(
                   padding: const EdgeInsets.only(bottom: 12),
                   child: InvoiceCard(
                     order: order,
-                    invoice: order.invoice!,
+                    invoice: inv,
                     onPayInvoice: onPayInvoice,
                   ),
                 ),
+              ),
               if (rollup.total > 0)
                 Padding(
                   padding: const EdgeInsets.only(bottom: 12),
@@ -475,7 +476,7 @@ Decimal _deliveryFeeTotal(Order order) {
     final d = item.delivery;
     if (d == null || !d.hasFee) continue;
     if (!seen.add(d.idDelivery)) continue;
-    total += d.deliveryFee;
+    total += d.deliveryFee ?? Decimal.zero;
   }
   return total;
 }

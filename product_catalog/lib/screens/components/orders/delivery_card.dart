@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:verdelia_core/business/finance/OrderedItem.dart';
+import 'package:verdelia_core/business/Delivery.dart';
 import 'package:verdelia_localizations/gen_l10n/app_localizations.dart';
 
 import 'delivery_status_helpers.dart';
@@ -12,7 +13,7 @@ import 'order_status_helpers.dart';
 /// notes (goods/instructions), and timestamps — each tier only when
 /// the corresponding data is present.
 class DeliveryCard extends StatelessWidget {
-  final OrderItemDelivery delivery;
+  final Delivery delivery;
 
   const DeliveryCard({super.key, required this.delivery});
 
@@ -20,9 +21,11 @@ class DeliveryCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final loc = AppLocalizations.of(context)!;
-    final statusColor = deliveryStatusColor(delivery.deliveryStatus, theme);
+    final statusColor =
+        deliveryStatusColor(delivery.deliveryStatus.toString(), theme);
     final method = humanizeShippingMethod(delivery.deliveryShippingMethod, loc);
-    final statusLabel = deliveryStatusText(delivery.deliveryStatus, loc);
+    final statusLabel =
+        deliveryStatusText(delivery.deliveryStatus.toString(), loc);
 
     final chips = <Widget>[
       if (delivery.deliveryPackageCount != null)
@@ -78,7 +81,7 @@ class DeliveryCard extends StatelessWidget {
               const Spacer(),
               if (delivery.hasFee) ...[
                 Text(
-                  loc.price(delivery.deliveryFee.toStringAsFixed(2)),
+                  loc.price(delivery.deliveryFee?.toStringAsFixed(2) ?? ""),
                   style: theme.textTheme.labelLarge?.copyWith(
                     fontWeight: FontWeight.w700,
                     color: theme.colorScheme.onSurface,
@@ -93,12 +96,12 @@ class DeliveryCard extends StatelessWidget {
             const SizedBox(height: 8),
             _PrimaryRow(icon: Icons.alt_route_outlined, label: method),
           ],
-          if (delivery.address != null &&
-              delivery.address!.fullAddress.isNotEmpty) ...[
+          if (delivery.deliveryAddress != null &&
+              delivery.deliveryAddress!.fullAddress.isNotEmpty) ...[
             const SizedBox(height: 4),
             _PrimaryRow(
               icon: Icons.place_outlined,
-              label: delivery.address!.fullAddress,
+              label: delivery.deliveryAddress!.fullAddress,
               maxLines: 2,
             ),
           ],

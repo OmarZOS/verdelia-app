@@ -10,6 +10,13 @@ import 'package:verdelia_core/business/Product.dart';
 import 'package:verdelia_core/business/finance/Cart.dart';
 import 'package:verdelia_core/business/finance/OrderedItem.dart';
 
+/// Where an invoice came from. The orders endpoint can return more
+/// than one invoice per order — one for the placed order and one for
+/// each delivery — so callers that render or pay invoices need to
+/// know which is which. `unknown` is the fallback for invoices
+/// parsed from payloads that predate this field.
+enum InvoiceSource { order, delivery, unknown }
+
 class Order {
   final int idPlacedOrder;
 
@@ -36,10 +43,22 @@ class Order {
   List<OrderedItem>? items;
   AppUser? orderingUser;
 
-  /// Nested invoice payload, when the order response expands it.
-  /// Null when the endpoint only carries `invoice_id` (list views
-  /// without `?expand=invoice`, for example).
+  /// Nested order-level invoice payload, when the order response
+  /// expands it. Null when the endpoint only carries `invoice_id`
+  /// (list views without `?expand=invoice`, for example).
+  ///
+  /// This is the invoice for the *placed order*. Delivery invoices
+  /// live in [deliveryInvoices]. Use [invoices] to get both.
   InvoiceSummary? invoice;
+
+  /// Invoice for each delivery on the order, when the endpoint
+  /// expands them. Empty when the order has no deliveries, no
+  /// delivery invoices, or the endpoint didn't expand them.
+  ///
+  /// Each entry has `source == InvoiceSource.delivery` and a
+  /// non-null [InvoiceSummary.deliveryId] when the payload carried
+  /// one.
+  List<InvoiceSummary> deliveryInvoices;
 
   String? paymentStatus;
   String? paymentMethod;
@@ -62,11 +81,12 @@ class Order {
     this.items,
     this.orderingUser,
     this.invoice,
+    List<InvoiceSummary>? deliveryInvoices,
     this.paymentStatus,
     this.paymentMethod,
     this.paymentRef,
     this.customerName,
-  });
+  }) : deliveryInvoices = deliveryInvoices ?? const [];
 
   factory Order.fromJson(Map<String, dynamic> json) {
     final rawItems = json['ordered_item'] ?? json['items'];
@@ -91,15 +111,37 @@ class Order {
       }
     }
 
+    // Order-level invoice (singular). Tagged with source == order.
     InvoiceSummary? invoice;
     final rawInvoice = json['invoice'];
     if (rawInvoice is Map) {
       try {
         invoice = InvoiceSummary.fromJson(
           Map<String, dynamic>.from(rawInvoice),
+          source: InvoiceSource.order,
         );
       } catch (e) {
         log('Order.fromJson: failed to parse invoice: $e');
+      }
+    }
+
+    // Delivery invoices (plural). Tagged with source == delivery.
+    // Accepted under `delivery_invoices`; adjust the key here if the
+    // endpoint uses a different name.
+    final deliveryInvoices = <InvoiceSummary>[];
+    final rawDeliveryInvoices = json['delivery_invoices'];
+    if (rawDeliveryInvoices is List) {
+      for (final raw in rawDeliveryInvoices) {
+        if (raw is! Map) continue;
+        try {
+          deliveryInvoices.add(InvoiceSummary.fromJson(
+            Map<String, dynamic>.from(raw),
+            source: InvoiceSource.delivery,
+            deliveryId: (raw['delivery_id'] as num?)?.toInt(),
+          ));
+        } catch (e) {
+          log('Order.fromJson: failed to parse delivery invoice: $e');
+        }
       }
     }
 
@@ -135,10 +177,7 @@ class Order {
       items: items,
       orderingUser: orderingUser,
       invoice: invoice,
-      // `payment_status` etc. are not present on the placed_order row
-      // in the current schema; they live on the invoice. Kept here so
-      // callers that receive a flat order payload (e.g. from a search
-      // index) can populate them.
+      deliveryInvoices: deliveryInvoices,
       paymentStatus: json['payment_status'] as String?,
       paymentMethod: json['payment_method'] as String?,
       paymentRef: json['payment_ref'] as String?,
@@ -236,19 +275,65 @@ class Order {
 
   // ── Invoice shortcuts ──────────────────────────────────────────────
 
-  /// True when the order carries an invoice reference (FK) or an
-  /// expanded invoice object. Use [hasExpandedInvoice] to distinguish.
-  bool get hasInvoice => placedOrderInvoiceRef != null || invoice != null;
+  /// All invoices attached to this order: the order-level invoice
+  /// (if expanded) followed by every delivery invoice. Deduped by
+  /// [InvoiceSummary.invoiceId], so a delivery invoice that also
+  /// arrives under `invoice` isn't counted twice.
+  ///
+  /// Order-level comes first so existing call sites that read
+  /// `invoices.first` keep seeing the placed-order invoice.
+  List<InvoiceSummary> get invoices {
+    final seen = <int>{};
+    final out = <InvoiceSummary>[];
+    if (invoice != null && seen.add(invoice!.invoiceId)) {
+      out.add(invoice!);
+    }
+    for (final inv in deliveryInvoices) {
+      if (seen.add(inv.invoiceId)) out.add(inv);
+    }
+    return out;
+  }
 
-  /// True when the invoice payload is expanded (not just the FK).
+  /// True when the order carries any invoice reference (FK) or any
+  /// expanded invoice object. Use [hasExpandedInvoice] to distinguish
+  /// the order-level case specifically, or [hasExpandedInvoices] for
+  /// "any expanded invoice at all".
+  bool get hasInvoice =>
+      placedOrderInvoiceRef != null ||
+      invoice != null ||
+      deliveryInvoices.isNotEmpty;
+
+  /// True when the order-level invoice payload is expanded.
   bool get hasExpandedInvoice => invoice != null;
+
+  /// True when at least one invoice (order-level or delivery) is
+  /// expanded.
+  bool get hasExpandedInvoices => invoices.isNotEmpty;
+
+  /// Every invoice on this order whose balance is still owed.
+  List<InvoiceSummary> get outstandingInvoices =>
+      invoices.where((i) => i.isOutstanding).toList();
+
+  /// True when any invoice on this order is outstanding.
+  bool get hasOutstandingInvoice => outstandingInvoices.isNotEmpty;
 
   /// Invoice status as a lowercase string: paid, unpaid,
   /// partially_paid, overdue, refunded, canceled. Falls back to the
-  /// order-level [paymentStatus] when the invoice isn't expanded.
+  /// order-level [paymentStatus] when no invoice is expanded.
+  ///
+  /// When delivery invoices exist and the order-level one doesn't,
+  /// this reports the *worst* status across all invoices — so an
+  /// order with one paid and one unpaid invoice reads as `unpaid`.
+  /// That's the safe default for callers that only look at this
+  /// single string.
   String? get invoiceStatus {
     final fromInvoice = invoice?.status;
     if (fromInvoice != null && fromInvoice.isNotEmpty) return fromInvoice;
+    if (deliveryInvoices.isNotEmpty) {
+      if (deliveryInvoices.any((i) => i.isOutstanding)) return 'unpaid';
+      if (deliveryInvoices.every((i) => i.isPaid)) return 'paid';
+      return deliveryInvoices.first.status;
+    }
     return paymentStatus?.toLowerCase();
   }
 
@@ -259,13 +344,33 @@ class Order {
   bool get isInvoiceRefunded => invoiceStatus == 'refunded';
   bool get isInvoiceCanceled => invoiceStatus == 'canceled';
 
-  /// True when the invoice has an outstanding balance the customer
-  /// still owes. Only meaningful when [hasExpandedInvoice].
-  bool get isInvoiceOutstanding => invoice?.isOutstanding ?? false;
+  /// True when *any* invoice on the order has an outstanding balance.
+  /// Only meaningful when at least one invoice is expanded.
+  bool get isInvoiceOutstanding => hasOutstandingInvoice;
 
   /// The invoice's grand total when expanded, otherwise the order's
   /// own [totalPrice]. Both are [Decimal].
+  ///
+  /// Note: this is *one* invoice's total, not the order total across
+  /// all invoices. Use [totalInvoiced] for that.
   Decimal get effectiveTotal => invoice?.grandTotal ?? totalPrice;
+
+  /// Sum of `grandTotal` across every expanded invoice on the order.
+  /// Falls back to [totalPrice] when no invoice is expanded, so
+  /// callers always get a meaningful amount.
+  Decimal get totalInvoiced {
+    if (invoices.isEmpty) return totalPrice;
+    return invoices.fold(Decimal.zero, (sum, inv) => sum + inv.grandTotal);
+  }
+
+  /// Sum of `grandTotal` across every outstanding invoice. Zero when
+  /// nothing is owed.
+  Decimal get totalOutstanding {
+    return outstandingInvoices.fold(
+      Decimal.zero,
+      (sum, inv) => sum + inv.grandTotal,
+    );
+  }
 
   Map<String, dynamic> toSummaryJson() {
     return {
@@ -288,6 +393,8 @@ class Order {
       'customer_name': customerName,
       if (orderingUser != null) 'ordering_user': orderingUser!.toJson(),
       if (invoice != null) 'invoice': invoice!.toJson(),
+      if (deliveryInvoices.isNotEmpty)
+        'delivery_invoices': deliveryInvoices.map((i) => i.toJson()).toList(),
     };
   }
 
@@ -343,6 +450,8 @@ class Order {
         'items': items!.map((item) => item.toJsonForService()).toList(),
       if (orderingUser != null) 'user': orderingUser!.toApiJson(),
       if (invoice != null) 'invoice': invoice!.toJson(),
+      if (deliveryInvoices.isNotEmpty)
+        'delivery_invoices': deliveryInvoices.map((i) => i.toJson()).toList(),
     };
   }
 
@@ -362,6 +471,7 @@ class Order {
     List<OrderedItem>? items,
     AppUser? orderingUser,
     InvoiceSummary? invoice,
+    List<InvoiceSummary>? deliveryInvoices,
     String? paymentStatus,
     String? paymentMethod,
     String? paymentRef,
@@ -386,6 +496,7 @@ class Order {
       items: items ?? this.items,
       orderingUser: orderingUser ?? this.orderingUser,
       invoice: invoice ?? this.invoice,
+      deliveryInvoices: deliveryInvoices ?? this.deliveryInvoices,
       paymentStatus: paymentStatus ?? this.paymentStatus,
       paymentMethod: paymentMethod ?? this.paymentMethod,
       paymentRef: paymentRef ?? this.paymentRef,
@@ -442,9 +553,6 @@ class Order {
     final unitPrice = _readDecimalOrZero(product.unit_price);
     final totalPrice = unitPrice * Decimal.fromInt(quantity);
 
-    // `product_discount` on the wire is a percentage per
-    // `OrderedItem_API`. The static builder accepts a monetary
-    // `discount`, so convert: percent = (discount / lineBase) * 100.
     final discountPercent = totalPrice > Decimal.zero
         ? (d / totalPrice).toDecimal(scaleOnInfinitePrecision: 2) *
             Decimal.fromInt(100)
@@ -501,10 +609,6 @@ class Order {
         throw ArgumentError('Product ID cannot be null for order item');
       }
 
-      // NOTE: `unit_price` on the wire is the *catalog* price. Any
-      // override (discount) is carried separately via
-      // `product_discount`. `totalPrice` uses the effective price
-      // (override applied), so the two can differ.
       final catalogPrice = item.catalogUnitPrice ?? Decimal.zero;
       final effectivePrice = item.unitPrice ?? catalogPrice;
       totalPrice += effectivePrice * Decimal.fromInt(item.quantity);
@@ -586,10 +690,15 @@ class Order {
 
   @override
   String toString() {
+    final invSummary = invoices.isEmpty
+        ? '-'
+        : invoices
+            .map((i) => '${i.reference ?? i.invoiceId}(${i.status})')
+            .join(', ');
     return 'Order(id: $idPlacedOrder, total: DZD$totalPrice, '
         'status: $status, items: ${items?.length ?? 0}, '
         'user: $orderingUserName, '
-        'invoice: ${invoice?.reference ?? "-"})';
+        'invoices: $invSummary)';
   }
 
   @override
@@ -603,8 +712,12 @@ class Order {
 }
 
 /// ------------------------------------------------------------------
-/// InvoiceSummary — the nested `invoice` object on an order payload
+/// InvoiceSummary — an invoice attached to an order.
 /// ------------------------------------------------------------------
+///
+/// The order can carry more than one: the placed-order invoice and
+/// one per delivery. [source] says which; [deliveryId] links a
+/// delivery invoice back to its delivery.
 ///
 /// Mirrors the invoice shape the orders endpoint returns:
 ///
@@ -643,6 +756,15 @@ class InvoiceSummary {
   /// Lowercase type: invoice | receipt | proforma.
   final String type;
 
+  /// Where this invoice came from. `order` for the placed-order
+  /// invoice, `delivery` for a per-delivery invoice, `unknown` when
+  /// the payload predates this field.
+  final InvoiceSource source;
+
+  /// The delivery this invoice belongs to, when [source] is
+  /// [InvoiceSource.delivery]. Null otherwise.
+  final int? deliveryId;
+
   final DateTime? issueDate;
   final DateTime? dueDate;
   final DateTime? createdAt;
@@ -660,6 +782,8 @@ class InvoiceSummary {
     required this.status,
     this.reference,
     required this.type,
+    this.source = InvoiceSource.unknown,
+    this.deliveryId,
     this.issueDate,
     this.dueDate,
     this.createdAt,
@@ -672,12 +796,19 @@ class InvoiceSummary {
     this.additionalAmount,
   });
 
-  factory InvoiceSummary.fromJson(Map<String, dynamic> json) {
+  factory InvoiceSummary.fromJson(
+    Map<String, dynamic> json, {
+    InvoiceSource source = InvoiceSource.unknown,
+    int? deliveryId,
+  }) {
     return InvoiceSummary(
       invoiceId: (json['invoice_id'] as num?)?.toInt() ?? 0,
       status: ((json['invoice_status'] as String?) ?? 'unpaid').toLowerCase(),
       reference: json['invoice_reference'] as String?,
       type: ((json['invoice_type'] as String?) ?? 'invoice').toLowerCase(),
+      // Explicit wire field wins; otherwise use what the parser was told.
+      source: _parseSource(json['invoice_source']) ?? source,
+      deliveryId: deliveryId ?? (json['delivery_id'] as num?)?.toInt(),
       issueDate: _parseDateOnly(json['invoice_issue_date']),
       dueDate: _parseDateOnly(json['invoice_due_date']),
       createdAt: _parseDateTime(json['created_at']),
@@ -697,6 +828,12 @@ class InvoiceSummary {
   bool get isPartiallyPaid => status == 'partially_paid';
   bool get isRefunded => status == 'refunded';
   bool get isCanceled => status == 'canceled';
+
+  /// True when this invoice is the placed-order one.
+  bool get isOrderInvoice => source == InvoiceSource.order;
+
+  /// True when this invoice belongs to a delivery.
+  bool get isDeliveryInvoice => source == InvoiceSource.delivery;
 
   /// True when there's still money owed on this invoice.
   bool get isOutstanding => isUnpaid || isPartiallyPaid || isOverdue;
@@ -720,6 +857,8 @@ class InvoiceSummary {
       'invoice_status': status,
       'invoice_reference': reference,
       'invoice_type': type,
+      'invoice_source': source.name,
+      if (deliveryId != null) 'delivery_id': deliveryId,
       'invoice_issue_date': issueDate?.toIso8601String().split('T').first,
       'invoice_due_date': dueDate?.toIso8601String().split('T').first,
       'created_at': createdAt?.toIso8601String(),
@@ -735,9 +874,25 @@ class InvoiceSummary {
 
   @override
   String toString() {
-    return 'InvoiceSummary(id: $invoiceId, status: $status, '
+    final kind = isDeliveryInvoice
+        ? 'delivery${deliveryId != null ? ':$deliveryId' : ''}'
+        : source.name;
+    return 'InvoiceSummary(id: $invoiceId, kind: $kind, status: $status, '
         'total: DZD$grandTotal, '
         'due: ${dueDate?.toIso8601String().split("T").first ?? "-"})';
+  }
+}
+
+InvoiceSource? _parseSource(dynamic v) {
+  if (v == null) return null;
+  switch (v.toString().toLowerCase()) {
+    case 'order':
+    case 'placed_order':
+      return InvoiceSource.order;
+    case 'delivery':
+      return InvoiceSource.delivery;
+    default:
+      return InvoiceSource.unknown;
   }
 }
 

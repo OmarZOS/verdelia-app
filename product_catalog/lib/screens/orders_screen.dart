@@ -95,7 +95,7 @@ class _OrdersScreenState extends State<OrdersScreen> {
   }
 
   List<Order> _outstanding(List<Order> all) =>
-      all.where((o) => o.hasExpandedInvoice && o.isInvoiceOutstanding).toList();
+      all.where((o) => o.hasOutstandingInvoice).toList();
 
   @override
   Widget build(BuildContext context) {
@@ -118,9 +118,12 @@ class _OrdersScreenState extends State<OrdersScreen> {
           final outstanding = _outstanding(all);
           final filtered = _filtered(all);
 
-          final outstandingAmount = outstanding.fold(
+          final outstandingInvoices =
+              outstanding.expand((o) => o.outstandingInvoices).toList();
+
+          final outstandingAmount = outstandingInvoices.fold(
             Decimal.zero,
-            (sum, o) => sum + (o.invoice?.grandTotal ?? Decimal.zero),
+            (sum, inv) => sum + inv.grandTotal,
           );
 
           return RefreshIndicator(
@@ -136,7 +139,7 @@ class _OrdersScreenState extends State<OrdersScreen> {
                       ? const SizedBox.shrink()
                       : OrdersHeader(
                           orders: all,
-                          outstandingCount: outstanding.length,
+                          outstandingCount: outstandingInvoices.length,
                           outstandingAmount: outstandingAmount,
                         ),
                 ),
@@ -495,7 +498,7 @@ class _OrdersScreenState extends State<OrdersScreen> {
     final wallet = await _loadWallet(appUser);
     if (!mounted) return;
 
-    final payeeId = _payeeIdFor(appUser, order);
+    final payeeId = _payeeIdFor(appUser, order, invoice);
 
     final ok = await Navigator.of(context).push<bool>(
       MaterialPageRoute(
@@ -539,13 +542,17 @@ class _OrdersScreenState extends State<OrdersScreen> {
     }
   }
 
-  String? _payeeIdFor(AppUser appUser, Order order) {
+  String? _payeeIdFor(AppUser appUser, Order order, InvoiceSummary invoice) {
     if (appUser.appUserType == AppUserType.provider) {
       final userId = appUser.idAppUser;
       if (userId != null && userId > 0) return 'user:$userId';
       return null;
     }
 
+    // Delivery invoices may be payable to the carrier/broker rather
+    // than the order's provider. If InvoiceSummary gains a
+    // `payeeUserId` / `payeeProviderId`, prefer it here. Until then,
+    // fall back to the order-level supplier.
     final supplierId = _supplierIdFromOrder(order);
     if (supplierId != null && supplierId > 0) {
       return 'provider:$supplierId';
@@ -741,12 +748,18 @@ class _OrdersScreenState extends State<OrdersScreen> {
   }
 
   String _invoiceBucket(Order o) {
-    if (!o.hasExpandedInvoice) return 'no_invoice';
-    final inv = o.invoice!;
-    if (inv.isPaid) return 'paid';
-    if (inv.isPartiallyPaid) return 'partially_paid';
-    if (inv.isRefunded) return 'refunded';
-    if (inv.isOutstanding) return 'outstanding';
+    final invs = o.invoices;
+    if (invs.isEmpty) return 'no_invoice';
+
+    // Any outstanding balance wins: that's what the customer needs to
+    // act on. Order-level and delivery invoices are treated the same.
+    if (invs.any((i) => i.isOutstanding)) return 'outstanding';
+
+    // No outstanding balance. Classify by the remaining states.
+    if (invs.any((i) => i.isPartiallyPaid)) return 'partially_paid';
+    if (invs.any((i) => i.isRefunded)) return 'refunded';
+    if (invs.every((i) => i.isPaid)) return 'paid';
+    if (invs.any((i) => i.isPaid)) return 'paid'; // mixed paid + canceled
     return 'unpaid';
   }
 

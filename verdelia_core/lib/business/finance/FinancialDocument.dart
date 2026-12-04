@@ -138,7 +138,6 @@ class FinancialDocument {
 
     if (sourceType == 'cart_based' && cartData.isNotEmpty) {
       final cart = _asMap(cartData[0]);
-      // Read-side names: provider_id, client_user_id, selling_user_id.
       sourceId = _readInt(cart, const ['cart_id']);
       providerId = _readInt(
         cart,
@@ -158,7 +157,6 @@ class FinancialDocument {
 
       if (deliveries.isNotEmpty) {
         final delivery = _asMap(deliveries[0]);
-        // Read-side names: delivery_provider_id, recipient_person_id.
         providerId = _readInt(
           delivery,
           const ['delivery_provider_id', 'delivery_provider'],
@@ -213,6 +211,28 @@ class FinancialDocument {
       }
     }
 
+    // If the server says the invoice is already paid or refunded but
+    // no payment rows were inlined, trust the server — the caller
+    // doesn't need "paid, but still owes the full amount," which is
+    // incoherent and breaks the isPaid / isOverdue gates downstream.
+    final normalizedStatus = status.toLowerCase();
+    if (outstanding > Decimal.zero &&
+        (normalizedStatus == 'paid' ||
+            normalizedStatus == 'refunded' ||
+            normalizedStatus == 'cancelled' ||
+            normalizedStatus == 'canceled')) {
+      outstanding = Decimal.zero;
+    }
+
+    // Additional fees — the wire shape carries them as a list of
+    // rows, each with `additional_fee_amount`. Sum them so callers
+    // get a single Decimal without re-walking the list.
+    Decimal additionalFeesTotal = Decimal.zero;
+    for (final raw in additionalFees) {
+      final fee = _asMap(raw);
+      additionalFeesTotal += _readDecimalOrZero(fee['additional_fee_amount']);
+    }
+
     final docType = _determineDocumentType(invoiceType, cartStatus);
     final daysIssued = DateTime.now().difference(issueDate).inDays;
 
@@ -233,7 +253,7 @@ class FinancialDocument {
       dueDate: dueDate,
       totalPaid: totalPaid,
       totalDeposited: totalDeposited,
-      additionalFees: Decimal.zero,
+      additionalFees: additionalFeesTotal,
       outstandingBalance: outstanding,
       documentStatus: status,
       paymentStatus: computedPaymentStatus,
@@ -321,6 +341,9 @@ class FinancialDocument {
     return 'invoice_based';
   }
 
+  /// Local persistence shape — camelCase field names, ISO timestamps.
+  /// Not the shape the server reads; use [toInvoiceWireJson] for
+  /// network writes.
   Map<String, dynamic> toJson() {
     return {
       'document_type': documentType,
@@ -343,6 +366,29 @@ class FinancialDocument {
       'document_status': documentStatus,
       'payment_status': paymentStatus,
       'days_issued': daysIssued,
+      'created_at': createdAt.toIso8601String(),
+      'updated_at': updatedAt.toIso8601String(),
+    };
+  }
+
+  /// Server invoice wire shape — the one [FinancialDocument.fromJson]
+  /// reads. Use this when a delivery (or any other entity that
+  /// inlines an invoice) needs to round-trip the invoice block back
+  /// to the API.
+  Map<String, dynamic> toInvoiceWireJson() {
+    return {
+      'invoice_id': documentId,
+      'grand_total': _decimalToWire(documentAmount),
+      'invoice_status': documentStatus,
+      'invoice_due_date': dueDate?.toIso8601String().split('T').first,
+      'invoice_reference': documentNumber,
+      'invoice_issue_date': issueDate.toIso8601String().split('T').first,
+      'invoice_type': documentType == 'invoice' ? 'invoice' : documentType,
+      'subtotal_amount': null,
+      'discount_amount': null,
+      'additional_amount':
+          additionalFees > Decimal.zero ? _decimalToWire(additionalFees) : null,
+      'tax_amount': null,
       'created_at': createdAt.toIso8601String(),
       'updated_at': updatedAt.toIso8601String(),
     };

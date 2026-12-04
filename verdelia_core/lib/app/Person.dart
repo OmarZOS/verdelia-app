@@ -227,13 +227,73 @@ class Person {
   factory Person.fromJson(Map<String, dynamic> json) {
     try {
       Map<String, dynamic> detailsJson;
-
       if (json['person_details'] is Map<String, dynamic>) {
         detailsJson = json['person_details'] as Map<String, dynamic>;
       } else {
-        detailsJson = json;
+        detailsJson = Map<String, dynamic>.from(json);
       }
 
+      // ── NEW: recipient_person payloads inline the person's name and
+      // contact on `app_user[*]` (a list), not on `person_details`.
+      // The flattened `ordering_user` shape puts them at the top level.
+      // Either way, copy the missing identity fields into detailsJson
+      // so PersonDetails.fromJson can pick them up.
+      final rawAppUser = json['app_user'];
+      Map<String, dynamic>? appUserMap;
+      if (rawAppUser is List && rawAppUser.isNotEmpty) {
+        final first = rawAppUser.first;
+        if (first is Map) appUserMap = Map<String, dynamic>.from(first);
+      } else if (rawAppUser is Map) {
+        appUserMap = Map<String, dynamic>.from(rawAppUser);
+      }
+
+      // Flattened AppUser shape (ordering_user): name/email live at the
+      // top level under app_user_* keys, not person_*.
+      void adopt(Map<String, dynamic>? src) {
+        if (src == null) return;
+        void take(String key, dynamic value) {
+          if (value == null) return;
+          final current = detailsJson[key];
+          if (current == null || (current is String && current.isEmpty)) {
+            detailsJson[key] = value;
+          }
+        }
+
+        take('person_first_name', src['person_first_name']);
+        take('person_last_name', src['person_last_name']);
+        take('person_phone', src['person_phone']);
+        take('person_email', src['person_email']);
+        take('person_gender', src['person_gender']);
+        take('person_country_code', src['person_country_code']);
+      }
+
+      adopt(appUserMap);
+
+// `recipient_person.app_user[0]` has no `person_*` fields at all —
+// only `app_user_name` / `app_user_email`. Pull them explicitly.
+      final flatName = (json['app_user_name'] as String?)?.trim() ??
+          (appUserMap?['app_user_name'] as String?)?.trim();
+      if (flatName != null && flatName.isNotEmpty) {
+        final parts = flatName.split(RegExp(r'\s+'));
+        final currentFirst = detailsJson['person_first_name'] as String?;
+        if (currentFirst == null || currentFirst.isEmpty) {
+          detailsJson['person_first_name'] = parts.first;
+        }
+        final currentLast = detailsJson['person_last_name'] as String?;
+        if ((currentLast == null || currentLast.isEmpty) && parts.length > 1) {
+          detailsJson['person_last_name'] = parts.sublist(1).join(' ');
+        }
+      }
+
+// Email fallback: only fill when still null/empty.
+      final currentEmail = detailsJson['person_email'] as String?;
+      if (currentEmail == null || currentEmail.isEmpty) {
+        final fallbackEmail =
+            json['app_user_email'] ?? appUserMap?['app_user_email'];
+        if (fallbackEmail is String && fallbackEmail.isNotEmpty) {
+          detailsJson['person_email'] = fallbackEmail;
+        }
+      }
       // Blood type: accept both `person_blood_type` (ORM) and
       // `blood_type` (flat API shape).
       String? bloodType =

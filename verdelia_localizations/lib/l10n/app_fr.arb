@@ -2959,7 +2959,43 @@
   "scanToPayLabel": "Scanner pour payer",
 
   "paymentQrInvalidPayload": "Payload de paiement invalide",
-  "paymentQrSelfPay": "Payer pour vous-même"
+  "paymentQrSelfPay": "Payer pour vous-même",
+
+  "deliveryDetailSectionBroker": "Transporteur",
+  "deliveryDetailFieldRecipientPerson": "Destinataire (personne)",
+  "deliveryDetailFieldRecipientProvider": "Destinataire (fournisseur)",
+  "deliveryDetailFieldBrokerName": "Nom du transporteur",
+  "deliveryDetailFieldBrokerLabel": "Libellé du transporteur",
+  "deliveryDetailFieldBrokerVerified": "Vérification",
+  "deliveryDetailFieldBrokerWalletId": "ID portefeuille transporteur",
+  "deliveryDetailBrokerVerifiedYes": "Vérifié",
+  "deliveryDetailBrokerVerifiedNo": "Non vérifié",
+  "deliveryDetailBrokerFallback": "Transporteur de livraison",
+  "deliveryDetailFieldInvoiceIssued": "Émise le",
+  "deliveryDetailFieldInvoiceDue": "Échéance",
+  "deliveryDetailFieldInvoiceSubtotal": "Sous-total",
+  "deliveryDetailFieldInvoiceTax": "Taxe",
+  "deliveryDetailFieldInvoiceDiscount": "Remise",
+  "deliveryDetailFieldInvoiceAdditional": "Frais supplémentaires",
+  "deliveryDetailFieldProviderName": "Nom du fournisseur",
+  "deliveryDetailFieldProviderUserId": "ID utilisateur fournisseur",
+  "deliveryDetailFieldProviderWalletId": "ID portefeuille fournisseur",
+  "deliveryDetailFieldProviderTypeId": "ID type de fournisseur",
+  "deliveryDetailProviderFallback": "Fournisseur de livraison",
+  "invoiceStatusCancelled": "Annulée",
+
+  "deliveryTransitionCarrierHeading": "En attente d'un transporteur",
+  "deliveryTransitionCarrierBody": "Présentez ce QR code au transporteur. Il le scanne pour accepter cette livraison.",
+  "deliveryTransitionCarrierShare": "Partager",
+  "deliveryTransitionCarrierCopy": "Copier le lien",
+  "deliveryTransitionCarrierCopied": "Copié",
+  "deliveryTransitionCarrierShared": "Partagé",
+  "deliveryTransitionCarrierShareSubject": "Livraison n°{deliveryId} — accepter en tant que transporteur",
+"deliveryTransitionCarrierShareText": "Livraison n°{deliveryId} ({packageCount} colis). Ouvrez ce lien pour accepter en tant que transporteur :\n{payload}",
+"deliveryTransitionCarrierPackageId": "Livraison n°{deliveryId}",
+  "deliveryTransitionReqCarrier": "Transporteur assigné",
+  "deliveryTransitionReqCarrierDesc": "Un transporteur doit accepter cette livraison avant qu'elle puisse être expédiée.",
+  "deliveryDetailFieldInvoiceOverdue": "{days, plural, =1{En retard de 1 jour} other{En retard de {days} jours}}"
 
     
 }

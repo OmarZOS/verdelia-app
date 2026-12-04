@@ -2,19 +2,31 @@ import 'package:flutter/material.dart';
 import 'package:verdelia_core/business/finance/Order.dart';
 import 'package:verdelia_localizations/gen_l10n/app_localizations.dart';
 
+import 'delivery_invoice_chip.dart';
+import 'delivery_invoice_helpers.dart';
 import 'delivery_summary_row.dart';
 import 'fulfilment_rollup.dart';
 import 'invoice_status_helpers.dart';
 import 'order_status_chip.dart';
 import 'order_status_helpers.dart';
 
-/// One order row on the list. Pure view: no data fetching, no
-/// navigation side-effects beyond the tap callback.
 class OrderCard extends StatelessWidget {
   final Order order;
   final VoidCallback onTap;
 
-  const OrderCard({super.key, required this.order, required this.onTap});
+  /// Optional: invoked when the user taps a delivery-invoice chip.
+  /// Default behaviour opens the order (same as tapping the card),
+  /// which is usually where the user wants to go anyway. Pass a
+  /// custom callback to route into the delivery detail screen
+  /// instead.
+  final void Function(int deliveryId)? onDeliveryInvoiceTap;
+
+  const OrderCard({
+    super.key,
+    required this.order,
+    required this.onTap,
+    this.onDeliveryInvoiceTap,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -24,6 +36,7 @@ class OrderCard extends StatelessWidget {
     final itemCount = order.itemCount;
     final rollup = FulfilmentRollup.fromItems(items);
     final invoice = order.invoice;
+    final deliveryInvoices = deliveryOnlyInvoices(order);
     final dateLabel = kOrderDateFmt.format(order.placedOrderCreation);
 
     return Container(
@@ -49,16 +62,47 @@ class OrderCard extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.center,
                   children: [
                     OrderStatusChip(status: order.status),
-                    if (invoice != null && invoice.isOutstanding) ...[
-                      const SizedBox(width: 6),
-                      InvoiceChip(
-                        invoice: invoice,
-                        color: invoiceStatusColor(invoice.status, theme),
-                        label: invoiceStatusText(invoice.status, loc),
-                        isOverdue: invoice.isOverdue,
+
+                    // ── Invoice chips ──
+                    // Order invoice and delivery-invoices share the
+                    // available space. Wrapping means a very narrow
+                    // card won't clip the amount; the amount moves
+                    // to the rightmost available slot.
+                    Expanded(
+                      child: Padding(
+                        padding: const EdgeInsets.only(left: 6),
+                        child: Wrap(
+                          spacing: 6,
+                          runSpacing: 4,
+                          children: [
+                            if (invoice != null && invoice.isOutstanding)
+                              InvoiceChip(
+                                invoice: invoice,
+                                color: invoiceStatusColor(
+                                  invoice.status,
+                                  theme,
+                                ),
+                                label: invoiceStatusText(
+                                  invoice.status,
+                                  loc,
+                                ),
+                                isOverdue: invoice.isOverdue,
+                              ),
+                            for (final ref in deliveryInvoices)
+                              DeliveryInvoiceChip(
+                                deliveryId: ref.deliveryId,
+                                invoice: ref.invoice,
+                                onTap: onDeliveryInvoiceTap == null
+                                    ? null
+                                    : () =>
+                                        onDeliveryInvoiceTap!(ref.deliveryId),
+                              ),
+                          ],
+                        ),
                       ),
-                    ],
-                    const Spacer(),
+                    ),
+
+                    const SizedBox(width: 6),
                     Text(
                       loc.price(order.totalPrice.toStringAsFixed(2)),
                       style: theme.textTheme.titleMedium?.copyWith(

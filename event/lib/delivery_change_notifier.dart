@@ -176,7 +176,7 @@ class DeliveryCache {
 
   void cacheDelivery(Delivery d) {
     if (!_enabled) return;
-    _deliveryCache[d.id_delivery] = d;
+    _deliveryCache[d.idDelivery] = d;
   }
 
   Delivery? getDelivery(int id) => _deliveryCache[id];
@@ -357,22 +357,22 @@ class DeliveryChangeNotifier extends ChangeNotifier {
   int get brokerId => _state.brokerId;
 
   List<Delivery> get pendingDeliveries => _state.deliveries
-      .where((d) => d.delivery_status.wireValue.toUpperCase() == 'PENDING')
+      .where((d) => d.deliveryStatus.wireValue.toUpperCase() == 'PENDING')
       .toList();
 
   List<Delivery> get deliveredDeliveries => _state.deliveries
-      .where((d) => d.delivery_status.wireValue.toUpperCase() == 'DELIVERED')
+      .where((d) => d.deliveryStatus.wireValue.toUpperCase() == 'DELIVERED')
       .toList();
 
   Map<String, List<Delivery>> get groupedByStatus =>
-      groupBy(_state.deliveries, (Delivery d) => d.delivery_status.wireValue);
+      groupBy(_state.deliveries, (Delivery d) => d.deliveryStatus.wireValue);
 
   int get totalDeliveries => _state.deliveries.length;
   int get pendingCount => pendingDeliveries.length;
   int get deliveredCount => deliveredDeliveries.length;
 
   int get cancelledCount => _state.deliveries
-      .where((d) => d.delivery_status.wireValue.toUpperCase() == 'CANCELLED')
+      .where((d) => d.deliveryStatus.wireValue.toUpperCase() == 'CANCELLED')
       .length;
 
   /// Sum of `delivery_total_weight` across every loaded delivery, in
@@ -383,11 +383,11 @@ class DeliveryChangeNotifier extends ChangeNotifier {
   /// fallback.
   Decimal get totalWeight => _state.deliveries.fold(
         Decimal.zero,
-        (sum, d) => sum + (d.delivery_total_weight ?? Decimal.zero),
+        (sum, d) => sum + (d.deliveryTotalWeight ?? Decimal.zero),
       );
 
   int get totalPackages => _state.deliveries
-      .fold(0, (sum, d) => sum + (d.delivery_package_count ?? 0));
+      .fold(0, (sum, d) => sum + (d.deliveryPackageCount ?? 0));
 
   // ── Brokers ────────────────────────────────────────────────────
 
@@ -432,6 +432,37 @@ class DeliveryChangeNotifier extends ChangeNotifier {
       fetchBrokers(verifiedOnly: _brokerState.verifiedOnly, reset: true);
 
   // ── Filters ────────────────────────────────────────────────────
+  final Map<int, Future<void>> _pendingReconcile = {};
+
+  /// Reconcile one delivery: refresh the row from the server and
+  /// merge it in place. Shared with the screen's post-action refresh.
+  ///
+  /// Coalesces concurrent calls for the same id — the screen and a
+  /// background reconcile triggered by `_op` won't double-fetch.
+  Future<void> reconcileDelivery(int id) {
+    final existing = _pendingReconcile[id];
+    if (existing != null) return existing;
+
+    final fut = _reconcileDeliveryInner(id);
+    _pendingReconcile[id] = fut;
+    fut.whenComplete(() {
+      if (identical(_pendingReconcile[id], fut)) {
+        _pendingReconcile.remove(id);
+      }
+    });
+    return fut;
+  }
+
+  Future<void> _reconcileDeliveryInner(int id) async {
+    try {
+      final fresh = await _service.getDelivery(id.toString());
+      if (fresh == null) return;
+      _merge(fresh);
+      _notify();
+    } catch (e) {
+      _state.setError('Reconcile failed for delivery $id: $e');
+    }
+  }
 
   Future<void> setFilters({
     int providerId = 0,
@@ -522,12 +553,10 @@ class DeliveryChangeNotifier extends ChangeNotifier {
     _state.searchResults
       ..clear()
       ..addAll(_state.deliveries.where((d) =>
-          d.id_delivery.toString().contains(term) ||
-          (d.delivery_merchant_name?.toLowerCase().contains(term) ?? false) ||
-          (d.delivery_goods_description?.toLowerCase().contains(term) ??
-              false) ||
-          d.delivery_status.wireValue.toLowerCase().contains(term) ||
-          (d.delivery_source_type?.toLowerCase().contains(term) ?? false)));
+          d.idDelivery.toString().contains(term) ||
+          (d.deliveryGoodsDescription?.toLowerCase().contains(term) ?? false) ||
+          d.deliveryStatus.wireValue.toLowerCase().contains(term) ||
+          (d.deliverySourceType?.toLowerCase().contains(term) ?? false)));
     _notify();
   }
 
@@ -569,6 +598,7 @@ class DeliveryChangeNotifier extends ChangeNotifier {
   Future<bool> _op(
     Future<Delivery?> Function() call, {
     bool reconcile = false,
+    bool reconcileList = false,
   }) async {
     if (_state.isLoading) return false;
     _state.setLoading(true);
@@ -579,7 +609,9 @@ class DeliveryChangeNotifier extends ChangeNotifier {
 
       _merge(result);
       _notify();
-      if (reconcile) unawaited(_reconcile());
+
+      if (reconcile) await reconcileDelivery(result.idDelivery);
+      if (reconcileList) await _reconcile();
       return true;
     } catch (e) {
       _state.setError('Delivery op failed: $e');
@@ -591,11 +623,10 @@ class DeliveryChangeNotifier extends ChangeNotifier {
 
   void _merge(Delivery d) {
     _cache.cacheDelivery(d);
-    final i =
-        _state.deliveries.indexWhere((x) => x.id_delivery == d.id_delivery);
+    final i = _state.deliveries.indexWhere((x) => x.idDelivery == d.idDelivery);
     if (i != -1) _state.deliveries[i] = d;
     final si =
-        _state.searchResults.indexWhere((x) => x.id_delivery == d.id_delivery);
+        _state.searchResults.indexWhere((x) => x.idDelivery == d.idDelivery);
     if (si != -1) _state.searchResults[si] = d;
   }
 
@@ -612,8 +643,11 @@ class DeliveryChangeNotifier extends ChangeNotifier {
 
   // ── Transitions (reconcile after) ──────────────────────────────
 
-  Future<bool> acceptDelivery(int id, {Map<String, dynamic>? body}) =>
-      _op(() => _service.acceptDelivery(id, body: body), reconcile: true);
+  Future<bool> acceptDelivery(int id, {Map<String, dynamic>? body}) => _op(
+        () => _service.acceptDelivery(id, body: body),
+        reconcile: true,
+        reconcileList: true, // list reconciles in the background of the return
+      );
 
   Future<bool> confirmDelivery(int id, {Map<String, dynamic>? body}) =>
       _op(() => _service.confirmDelivery(id, body: body), reconcile: true);
@@ -716,8 +750,8 @@ class DeliveryChangeNotifier extends ChangeNotifier {
       final result = await _service.archiveDelivery(id);
       if (result == null) return false;
       _cache.invalidateDelivery(id);
-      _state.deliveries.removeWhere((d) => d.id_delivery == id);
-      _state.searchResults.removeWhere((d) => d.id_delivery == id);
+      _state.deliveries.removeWhere((d) => d.idDelivery == id);
+      _state.searchResults.removeWhere((d) => d.idDelivery == id);
       _notify();
       return true;
     } catch (e) {
@@ -783,7 +817,7 @@ class DeliveryChangeNotifier extends ChangeNotifier {
     if (status.toUpperCase() == 'ALL' || status.isEmpty) return source;
     return source
         .where((d) =>
-            d.delivery_status.wireValue.toUpperCase() == status.toUpperCase())
+            d.deliveryStatus.wireValue.toUpperCase() == status.toUpperCase())
         .toList();
   }
 

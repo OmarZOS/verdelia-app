@@ -397,6 +397,15 @@ class AppUser {
     return '$first $last';
   }
 
+  static AppUser? fromRecipientPersonJson(Map<String, dynamic> json) {
+    final raw = json['app_user'];
+    if (raw is List && raw.isNotEmpty && raw.first is Map) {
+      return AppUser.fromJson(Map<String, dynamic>.from(raw.first as Map));
+    }
+    if (raw is Map) return AppUser.fromJson(Map<String, dynamic>.from(raw));
+    return null;
+  }
+
   factory AppUser.fromPerson(Person person) {
     return AppUser(
       idAppUser: person.id_person,

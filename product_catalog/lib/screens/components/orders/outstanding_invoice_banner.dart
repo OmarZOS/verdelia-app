@@ -58,7 +58,10 @@ class OutstandingInvoiceBanner extends StatelessWidget {
                         ),
                       ),
                       Text(
-                        loc.invoicesToPaySubtitle(orders.length),
+                        loc.invoicesToPaySubtitle(
+                          orders.fold<int>(
+                              0, (n, o) => n + o.outstandingInvoices.length),
+                        ),
                         style: theme.textTheme.bodySmall?.copyWith(
                           color: Colors.orange.shade800.withOpacity(0.85),
                         ),
@@ -72,17 +75,18 @@ class OutstandingInvoiceBanner extends StatelessWidget {
           Padding(
             padding: const EdgeInsets.fromLTRB(14, 0, 14, 14),
             child: Column(
-              children: orders.map((o) {
-                final inv = o.invoice!;
-                return Padding(
-                  padding: const EdgeInsets.only(top: 6),
-                  child: _InvoiceRow(
-                    order: o,
-                    invoice: inv,
-                    onPayInvoice: onPayInvoice,
-                  ),
-                );
-              }).toList(),
+              children: [
+                for (final o in orders)
+                  for (final inv in o.outstandingInvoices)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 6),
+                      child: _InvoiceRow(
+                        order: o,
+                        invoice: inv,
+                        onPayInvoice: onPayInvoice,
+                      ),
+                    ),
+              ],
             ),
           ),
         ],

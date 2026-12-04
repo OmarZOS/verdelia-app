@@ -1,196 +1,407 @@
-// delivery.dart
+// Delivery.dart
 import 'package:decimal/decimal.dart';
-
+import 'package:verdelia_core/app/AppUser.dart';
+import 'package:verdelia_core/app/Person.dart';
+import 'package:verdelia_core/business/DeliveryBroker.dart';
+import 'package:verdelia_core/business/delivery_provider.dart';
+import 'package:verdelia_core/business/finance/FinancialDocument.dart';
+import 'package:verdelia_core/business/finance/Order.dart';
 import 'package:verdelia_core/business/finance/OrderedItem.dart';
 
-import 'Supplier.dart';
-import 'finance/Order.dart';
+class Delivery {
+  final int idDelivery;
 
-// ============================================================================
-// DELIVERY ADDRESS
-// ============================================================================
+  final int? deliverySourceId;
+  final String? deliverySourceType;
 
-class DeliveryAddress {
-  final int idAddress;
-  final String? addressCity;
-  final String? addressStreet;
-  final String? addressPostalCode;
-  final String? addressCountry;
+  final int? deliveryBrokerId;
+  final int? deliveryProviderId;
+  final int? recipientPersonId;
+  final int? recipientProviderId;
+  final int? carryingUserId;
 
-  DeliveryAddress({
-    required this.idAddress,
-    this.addressCity,
-    this.addressStreet,
-    this.addressPostalCode,
-    this.addressCountry,
+  final String? deliveryShippingMethod;
+
+  /// Delivery fee, in [Decimal]. Null when the payload didn't carry
+  /// one — matches [Delivery.delivery_fee].
+  final Decimal? deliveryFee;
+
+  final int? deliveryPackageCount;
+
+  /// Total cargo weight, in [Decimal] — matches
+  /// [Delivery.delivery_total_weight].
+  final Decimal? deliveryTotalWeight;
+
+  final String? deliveryCargoDimensions;
+  final String? deliveryGoodsDescription;
+  final String? specialInstructions;
+  final String? hsCode;
+
+  /// Same enum as [Delivery.delivery_status].
+  final DeliveryStatus deliveryStatus;
+
+  final int? deliveryInvoiceRef;
+
+  final int? addressId;
+  final int? currentAddressId;
+
+  final DateTime? createdAt;
+  final DateTime? updatedAt;
+
+  /// Nested address — same class as [Delivery.delivery_address].
+  final DeliveryAddress? deliveryAddress;
+
+  /// Invoice attached to this delivery, when the wire inlines one.
+  /// Null when the endpoint omits it (some payloads only carry the
+  /// invoice at the parent `Order` level).
+  final FinancialDocument? invoice;
+
+  /// Structured provider snapshot from the wire. Kept as a
+  /// `Map<String, dynamic>` for the same reason [deliveryBroker] is:
+  /// the payload varies (sometimes the full `Supplier` shape,
+  /// sometimes just the ids), and a parallel model would have to be
+  /// kept in sync with the server's projection choices.
+  final DeliveryProvider? deliveryProvider;
+  final DeliveryBroker? deliveryBroker;
+
+  final Person? recipientPerson;
+  final AppUser? recipientAppUser;
+
+  Delivery({
+    required this.idDelivery,
+    this.deliverySourceId,
+    this.deliverySourceType,
+    this.deliveryBrokerId,
+    this.deliveryProviderId,
+    this.recipientPersonId,
+    this.recipientProviderId,
+    this.carryingUserId,
+    this.deliveryShippingMethod,
+    this.deliveryFee,
+    this.deliveryPackageCount,
+    this.deliveryTotalWeight,
+    this.deliveryCargoDimensions,
+    this.deliveryGoodsDescription,
+    this.specialInstructions,
+    this.recipientPerson,
+    this.recipientAppUser,
+    this.hsCode,
+    this.deliveryStatus = DeliveryStatus.pending,
+    this.deliveryInvoiceRef,
+    this.addressId,
+    this.currentAddressId,
+    this.createdAt,
+    this.updatedAt,
+    this.deliveryAddress,
+    this.invoice,
+    this.deliveryProvider,
+    this.deliveryBroker,
   });
 
-  factory DeliveryAddress.fromJson(Map<String, dynamic> json) {
-    return DeliveryAddress(
-      idAddress: (json['id_address'] as num?)?.toInt() ?? 0,
-      addressCity: json['address_city'] as String?,
-      addressStreet: json['address_street'] as String?,
-      addressPostalCode: json['address_postal_code'] as String?,
-      addressCountry: json['address_country'] as String?,
+  factory Delivery.fromJson(Map<String, dynamic> json) {
+    DeliveryAddress? parsedAddress;
+    final rawAddress = json['delivery_address'] ?? json['address'];
+    if (rawAddress is Map) {
+      try {
+        parsedAddress = DeliveryAddress.fromJson(
+          Map<String, dynamic>.from(rawAddress),
+        );
+      } catch (_) {
+        parsedAddress = null;
+      }
+    }
+
+    Person? parsedRecipient;
+    final rawRecipient = json['recipient_person'];
+    if (rawRecipient is Map) {
+      try {
+        parsedRecipient = Person.fromJson(
+          Map<String, dynamic>.from(rawRecipient),
+        );
+      } catch (_) {
+        parsedRecipient = null;
+      }
+    }
+
+    AppUser? parsedRecipientUser;
+    if (rawRecipient is Map) {
+      parsedRecipientUser = AppUser.fromRecipientPersonJson(
+        Map<String, dynamic>.from(rawRecipient),
+      );
+    }
+
+    FinancialDocument? parsedInvoice;
+    final rawInvoice = json['invoice'];
+    if (rawInvoice is Map) {
+      try {
+        parsedInvoice = FinancialDocument.fromJson(
+          Map<String, dynamic>.from(rawInvoice),
+        );
+      } catch (_) {
+        parsedInvoice = null;
+      }
+    }
+
+    final rawProvider = json['delivery_provider'];
+    DeliveryProvider? parsedProvider;
+    if (rawProvider is Map) {
+      try {
+        parsedProvider = DeliveryProvider.fromJson(
+          Map<String, dynamic>.from(rawProvider),
+        );
+      } catch (_) {
+        parsedProvider = null;
+      }
+    }
+
+    final rawBroker = json['delivery_broker'];
+    DeliveryBroker? parsedBroker;
+    if (rawBroker is Map) {
+      try {
+        parsedBroker = DeliveryBroker.fromJson(
+          Map<String, dynamic>.from(rawBroker),
+        );
+      } catch (_) {
+        parsedBroker = null;
+      }
+    }
+    return Delivery(
+      idDelivery: (json['id_delivery'] as num?)?.toInt() ?? 0,
+      deliverySourceId: (json['delivery_source_id'] as num?)?.toInt(),
+      deliverySourceType: json['delivery_source_type'] as String?,
+      deliveryBrokerId: (json['delivery_broker_id'] as num?)?.toInt(),
+      deliveryProviderId: (json['delivery_provider_id'] as num?)?.toInt(),
+      recipientPersonId: (json['recipient_person_id'] as num?)?.toInt(),
+      recipientProviderId: (json['recipient_provider_id'] as num?)?.toInt(),
+      carryingUserId: (json['carrying_user_id'] as num?)?.toInt(),
+      deliveryShippingMethod: json['delivery_shipping_method'] as String?,
+      deliveryFee: _readDecimal(json['delivery_fee']),
+      deliveryPackageCount: (json['delivery_package_count'] as num?)?.toInt(),
+      deliveryTotalWeight: _readDecimal(json['delivery_total_weight']),
+      deliveryCargoDimensions: json['delivery_cargo_dimensions'] as String?,
+      deliveryGoodsDescription: json['delivery_goods_description'] as String?,
+      specialInstructions: (json['special_instructions'] ??
+          json['delivery_special_instructions']) as String?,
+      hsCode: json['hs_code'] as String?,
+      deliveryStatus:
+          DeliveryStatus.fromWire(json['delivery_status'] as String?),
+      deliveryInvoiceRef: (json['delivery_invoice_ref'] as num?)?.toInt(),
+      addressId: ((json['address_id'] ?? json['delivery_address_id']) as num?)
+          ?.toInt(),
+      currentAddressId: ((json['current_address_id'] ??
+              json['delivery_current_address_id']) as num?)
+          ?.toInt(),
+      createdAt: _parseNullableDateTime(
+        json['created_at'] ?? json['delivery_created_at'],
+      ),
+      updatedAt: _parseNullableDateTime(
+        json['updated_at'] ?? json['delivery_updated_at'],
+      ),
+      deliveryAddress: parsedAddress,
+      invoice: parsedInvoice,
+      deliveryProvider: parsedProvider,
+      deliveryBroker: parsedBroker,
     );
   }
 
-  Map<String, dynamic> toJson() {
-    return {
-      'id_address': idAddress,
-      if (addressCity != null) 'address_city': addressCity,
-      if (addressStreet != null) 'address_street': addressStreet,
-      if (addressPostalCode != null) 'address_postal_code': addressPostalCode,
-      if (addressCountry != null) 'address_country': addressCountry,
-    };
+  bool get hasRecipient => recipientPerson != null || recipientPersonId != null;
+  String? get recipientName => recipientPerson?.fullName.isNotEmpty == true
+      ? recipientPerson!.fullName
+      : recipientAppUser?.displayName;
+  String? get recipientPhone => recipientPerson?.phone;
+  String? get recipientEmail => recipientPerson?.email;
+
+  // ── Invoice-derived line items ──────────────────────────────
+
+  /// Every ordered line item attached to this delivery, pulled from
+  /// the nested invoice's placed orders.
+  ///
+  /// The wire nests items under
+  /// `delivery.invoice.placed_order[*].ordered_item[*]`. `FinancialDocument`
+  /// already parses those into `placedOrders`, and each `Order` already
+  /// parses its `ordered_item` into `items`. This getter flattens the
+  /// two levels and filters by this delivery's id, so a delivery that
+  /// shares an invoice with sibling deliveries only sees its own lines.
+  List<OrderedItem> get orderedItems {
+    final inv = invoice;
+    if (inv == null) return const [];
+
+    final out = <OrderedItem>[];
+    for (final order in inv.placedOrders) {
+      if (order is! Order) continue;
+      for (final item in order.items ?? []) {
+        // The line carries its own `delivery` record; if it matches
+        // this delivery, keep it. If the line's delivery is null but
+        // the invoice has a single placed order, the item belongs to
+        // this delivery — a line can reference the invoice without
+        // duplicating the delivery block on the wire.
+        if (item.delivery?.idDelivery == idDelivery) {
+          out.add(item);
+        } else if (item.delivery == null && inv.placedOrders.length == 1) {
+          out.add(item);
+        }
+      }
+    }
+    return out;
   }
 
-  String get fullAddress {
-    final parts = <String>[];
-    if (addressStreet != null && addressStreet!.isNotEmpty) {
-      parts.add(addressStreet!);
-    }
-    if (addressCity != null && addressCity!.isNotEmpty) parts.add(addressCity!);
-    if (addressPostalCode != null && addressPostalCode!.isNotEmpty) {
-      parts.add(addressPostalCode!);
-    }
-    if (addressCountry != null && addressCountry!.isNotEmpty) {
-      parts.add(addressCountry!);
-    }
-    return parts.join(', ');
-  }
+  /// True when the delivery payload carries line items (either
+  /// directly or via the nested invoice's placed orders).
+  bool get hasOrderedItems => orderedItems.isNotEmpty;
 
-  @override
-  String toString() => fullAddress;
-}
+  // ── Provider snapshot accessors ─────────────────────────────
 
-// ============================================================================
-// DELIVERY INVOICE
-// ============================================================================
+  int? get providerUserId => deliveryProvider?.userId ?? deliveryProviderId;
+  int? get providerOrgId => deliveryProvider?.orgId;
+  int? get providerWalletId => deliveryProvider?.walletId;
+  int? get providerTypeId => deliveryProvider?.typeId;
+  int? get providerDetailsId => deliveryProvider?.detailsId;
+  int? get providerLocationId => deliveryProvider?.locationId;
+  bool? get providerVerified => deliveryProvider?.verified;
 
-/// Invoice attached to a delivery.
-///
-/// ## Money
-///
-/// [invoiceTotalAmount] is [Decimal]. The `double` conversion happens
-/// only inside [toJson], at the JSON boundary.
-class DeliveryInvoice {
-  final int invoiceId;
+// Broker
+  int? get brokerId => deliveryBroker?.id ?? deliveryBrokerId;
+  String? get brokerName => deliveryBroker?.name;
+  String? get brokerLabel => deliveryBroker?.label;
+  String? get brokerLogoUrl => deliveryBroker?.logoUrl;
+  int? get brokerWalletId => deliveryBroker?.walletId;
+  bool get brokerVerified => deliveryBroker?.verified ?? false;
 
-  /// Invoice grand total, in [Decimal].
-  final Decimal? invoiceTotalAmount;
-
-  final String? invoiceStatus;
-  final String? invoiceDueDate;
-  final DateTime? invoiceCreatedAt;
-  final String? invoiceType;
-  final String? invoiceNumber;
-  final String? invoiceIssueDate;
-  final String? invoiceNotes;
-  final DateTime? invoiceUpdatedAt;
-  final int? invoiceTaxApplied;
-  final List<dynamic>? cart;
-  final List<Order>? placedOrder;
-
-  DeliveryInvoice({
-    required this.invoiceId,
-    this.invoiceTotalAmount,
-    this.invoiceStatus,
-    this.invoiceDueDate,
-    this.invoiceCreatedAt,
-    this.invoiceType,
-    this.invoiceNumber,
-    this.invoiceIssueDate,
-    this.invoiceNotes,
-    this.invoiceUpdatedAt,
-    this.invoiceTaxApplied,
-    this.cart,
-    this.placedOrder,
-  });
-
-  factory DeliveryInvoice.fromJson(Map<String, dynamic> json) {
-    List<Order>? orders;
-    final rawOrders = json['placed_order'];
-    if (rawOrders is List) {
-      orders = rawOrders
-          .whereType<Map>()
-          .map((o) {
-            try {
-              return Order.fromJson(Map<String, dynamic>.from(o));
-            } catch (_) {
-              return null;
-            }
-          })
-          .whereType<Order>()
-          .toList();
-    }
-
-    // Read-side names:
-    //   grand_total         (write model: invoice_total_amount)
-    //   invoice_reference   (write model: invoice_number)
-    //   created_at          (write model: invoice_created_at)
-    //   updated_at          (write model: invoice_updated_at)
-    return DeliveryInvoice(
-      invoiceId: (json['invoice_id'] as num?)?.toInt() ?? 0,
-      invoiceTotalAmount: _readDecimal(
-        json['grand_total'] ?? json['invoice_total_amount'],
-      ),
-      invoiceStatus: json['invoice_status'] as String?,
-      invoiceDueDate: json['invoice_due_date'] as String?,
-      invoiceCreatedAt: _safeDateTime(
-        json['created_at'] ?? json['invoice_created_at'],
-      ),
-      invoiceType: json['invoice_type'] as String?,
-      invoiceNumber:
-          (json['invoice_reference'] ?? json['invoice_number']) as String?,
-      invoiceIssueDate: json['invoice_issue_date'] as String?,
-      invoiceNotes: json['invoice_notes'] as String?,
-      invoiceUpdatedAt: _safeDateTime(
-        json['updated_at'] ?? json['invoice_updated_at'],
-      ),
-      invoiceTaxApplied:
-          (json['tax_amount'] ?? json['invoice_tax_applied'] as num?)?.toInt(),
-      cart: json['cart'] as List?,
-      placedOrder: orders,
-    );
-  }
-
-  Map<String, dynamic> toJson() {
-    return {
-      'invoice_id': invoiceId,
-      if (invoiceTotalAmount != null)
-        'invoice_total_amount': _decimalToWire(invoiceTotalAmount!),
-      if (invoiceStatus != null) 'invoice_status': invoiceStatus,
-      if (invoiceDueDate != null) 'invoice_due_date': invoiceDueDate,
-      if (invoiceCreatedAt != null)
-        'invoice_created_at': invoiceCreatedAt!.toIso8601String(),
-      if (invoiceType != null) 'invoice_type': invoiceType,
-      if (invoiceNumber != null) 'invoice_number': invoiceNumber,
-      if (invoiceIssueDate != null) 'invoice_issue_date': invoiceIssueDate,
-      if (invoiceNotes != null) 'invoice_notes': invoiceNotes,
-      if (invoiceUpdatedAt != null)
-        'invoice_updated_at': invoiceUpdatedAt!.toIso8601String(),
-      if (invoiceTaxApplied != null) 'invoice_tax_applied': invoiceTaxApplied,
-      if (cart != null) 'cart': cart,
-      if (placedOrder != null)
-        'placed_order': placedOrder!.map((o) => o.toJson()).toList(),
-    };
-  }
-
-  String get formattedTotal =>
-      'DA ${(invoiceTotalAmount ?? Decimal.zero).toStringAsFixed(2)}';
-
-  static DateTime? _safeDateTime(dynamic value) {
-    if (value == null) return null;
-    if (value is DateTime) return value;
-    if (value is String) return DateTime.tryParse(value);
+  static int? _asInt(dynamic v) {
+    if (v == null) return null;
+    if (v is int) return v;
+    if (v is num) return v.toInt();
+    if (v is String) return int.tryParse(v);
     return null;
   }
+
+  // ── Serialization ───────────────────────────────────────────
+
+  Map<String, dynamic> toJson() {
+    return {
+      'id_delivery': idDelivery,
+      'delivery_source_id': deliverySourceId,
+      'delivery_source_type': deliverySourceType,
+      'delivery_broker_id': deliveryBrokerId,
+      'delivery_provider_id': deliveryProviderId,
+      'recipient_person_id': recipientPersonId,
+      'recipient_provider_id': recipientProviderId,
+      'carrying_user_id': carryingUserId,
+      'delivery_shipping_method': deliveryShippingMethod,
+      'delivery_fee': deliveryFee != null ? _decimalToWire(deliveryFee!) : null,
+      'delivery_package_count': deliveryPackageCount,
+      'delivery_total_weight': deliveryTotalWeight != null
+          ? _decimalToWire(deliveryTotalWeight!)
+          : null,
+      'delivery_cargo_dimensions': deliveryCargoDimensions,
+      'delivery_goods_description': deliveryGoodsDescription,
+      'special_instructions': specialInstructions,
+      'hs_code': hsCode,
+      'delivery_status': deliveryStatus.wireValue,
+      'delivery_invoice_ref': deliveryInvoiceRef,
+      'address_id': addressId,
+      'current_address_id': currentAddressId,
+      'created_at': createdAt?.toIso8601String(),
+      'updated_at': updatedAt?.toIso8601String(),
+      if (deliveryProvider != null)
+        'delivery_provider': deliveryProvider!.toJson(),
+      if (deliveryBroker != null) 'delivery_broker': deliveryBroker!.toJson(),
+      if (deliveryAddress != null) 'address': deliveryAddress!.toJson(),
+      if (invoice != null) 'invoice': invoice!.toInvoiceWireJson(),
+      if (deliveryProvider != null) 'delivery_provider': deliveryProvider,
+      if (deliveryBroker != null) 'delivery_broker': deliveryBroker,
+    };
+  }
+
+  Map<String, dynamic> toJsonForService() {
+    return {
+      'id': idDelivery,
+      'source_id': deliverySourceId,
+      'source_type': deliverySourceType,
+      'broker_id': deliveryBrokerId,
+      'provider_id': deliveryProviderId,
+      'shipping_method': deliveryShippingMethod,
+      'fee': deliveryFee != null ? _decimalToWire(deliveryFee!) : null,
+      'package_count': deliveryPackageCount,
+      'total_weight': deliveryTotalWeight != null
+          ? _decimalToWire(deliveryTotalWeight!)
+          : null,
+      'cargo_dimensions': deliveryCargoDimensions,
+      'goods_description': deliveryGoodsDescription,
+      'special_instructions': specialInstructions,
+      'hs_code': hsCode,
+      'status': deliveryStatus.wireValue,
+      'invoice_ref': deliveryInvoiceRef,
+      'address_id': addressId,
+      'current_address_id': currentAddressId,
+      if (deliveryAddress != null) 'address': deliveryAddress!.toJson(),
+    };
+  }
+
+  // ── Status helpers ──────────────────────────────────────────
+
+  bool get isConfirmed => deliveryStatus.isConfirmed;
+  bool get isPending => deliveryStatus.isPending;
+  bool get isInTransit => deliveryStatus.isInTransit;
+  bool get isDelivered => deliveryStatus.isDelivered;
+  bool get isCancelled => deliveryStatus.isCancelled;
+  bool get isFailed => deliveryStatus.isFailed;
+  bool get isReturned => deliveryStatus.isReturned;
+
+  bool get isTerminal => deliveryStatus.isTerminal;
+  bool get canBeUpdated => deliveryStatus.canBeUpdated;
+  bool get canBeCancelled => deliveryStatus.canBeCancelled;
+
+  // ── Derived flags ───────────────────────────────────────────
+
+  bool get hasFee => deliveryFee != null && deliveryFee! > Decimal.zero;
+
+  bool get hasWeight =>
+      deliveryTotalWeight != null && deliveryTotalWeight! > Decimal.zero;
+
+  bool get hasAddress => deliveryAddress != null || addressId != null;
+
+  bool get hasInvoice => invoice != null;
+
+  bool get hasProvider =>
+      deliveryProvider != null || deliveryProviderId != null;
+
+  bool get hasBroker => deliveryBroker != null || deliveryBrokerId != null;
+
+  @override
+  String toString() => 'Delivery(id: $idDelivery, '
+      'source: $deliverySourceType#$deliverySourceId, '
+      'provider: $deliveryProviderId, '
+      'status: ${deliveryStatus.wireValue}, '
+      'fee: ${deliveryFee ?? Decimal.zero})';
 }
 
 // ============================================================================
-// DELIVERY STATUS ENUM
+// Parse helpers
 // ============================================================================
+
+Decimal? _readDecimal(dynamic v) {
+  if (v == null) return null;
+  if (v is Decimal) return v;
+  if (v is int) return Decimal.fromInt(v);
+  if (v is double) {
+    if (v.isNaN || v.isInfinite) return null;
+    return Decimal.tryParse(v.toString());
+  }
+  if (v is String) return Decimal.tryParse(v);
+  return null;
+}
+
+double _decimalToDouble(Decimal v) => double.parse(v.toString());
+
+num _decimalToWire(Decimal v) => _decimalToDouble(v);
+
+DateTime? _parseNullableDateTime(dynamic v) {
+  if (v == null) return null;
+  if (v is DateTime) return v;
+  if (v is String) return DateTime.tryParse(v);
+  return null;
+}
 
 enum DeliveryStatus {
   pending,
@@ -317,480 +528,58 @@ enum DeliveryStatus {
   bool get canBeUpdated => !isTerminal;
 }
 
-// ============================================================================
-// DELIVERY
-// ============================================================================
+class DeliveryAddress {
+  final int idAddress;
+  final String? addressCity;
+  final String? addressStreet;
+  final String? addressPostalCode;
+  final String? addressCountry;
 
-/// A delivery record.
-///
-/// ## Money
-///
-/// [delivery_fee] and [delivery_total_weight] are [Decimal]. Every
-/// aggregation getter that touches money — [deliverySubtotal],
-/// [orderDiscount], [deliveryNetTotal], [formattedFee],
-/// [formattedWeight] — returns [Decimal] (or a string built from one).
-/// The `double` conversion happens only inside [toJson], at the JSON
-/// boundary.
-class Delivery {
-  int id_delivery;
-  int recipient_person;
-  int recipient_provider;
-  int? delivery_package_count;
-
-  /// Total cargo weight, in [Decimal]. Multiply-safe.
-  Decimal? delivery_total_weight;
-
-  String? delivery_cargo_dimensions;
-  String? delivery_goods_description;
-  String? hs_code;
-  String? delivery_merchant_name;
-  String delivery_shipping_method;
-  String? delivery_special_instructions;
-  DeliveryStatus delivery_status;
-
-  int? delivery_address_id;
-  int? delivery_current_address_id;
-
-  /// Delivery fee, in [Decimal].
-  Decimal? delivery_fee;
-
-  int? delivery_invoice_ref;
-  int? delivery_provider_id;
-  int? delivery_broker_id;
-  String? delivery_source_type;
-  int? delivery_source_id;
-  DateTime? delivery_created_at;
-  DateTime? delivery_updated_at;
-  Supplier? delivery_provider;
-  DeliveryAddress? delivery_address;
-  DeliveryInvoice? invoice;
-  Map<String, dynamic>? delivery_broker;
-
-  Delivery({
-    this.id_delivery = 0,
-    this.recipient_person = 0,
-    this.recipient_provider = 0,
-    this.delivery_package_count,
-    this.delivery_total_weight,
-    this.delivery_cargo_dimensions,
-    this.delivery_goods_description,
-    this.hs_code,
-    this.delivery_merchant_name,
-    this.delivery_shipping_method = 'standard',
-    this.delivery_special_instructions,
-    this.delivery_status = DeliveryStatus.pending,
-    this.delivery_address_id,
-    this.delivery_current_address_id,
-    this.delivery_fee,
-    this.delivery_invoice_ref,
-    this.delivery_provider_id,
-    this.delivery_broker_id,
-    this.delivery_source_type,
-    this.delivery_source_id,
-    this.delivery_created_at,
-    this.delivery_updated_at,
-    this.delivery_provider,
-    this.delivery_address,
-    this.invoice,
-    this.delivery_broker,
+  DeliveryAddress({
+    required this.idAddress,
+    this.addressCity,
+    this.addressStreet,
+    this.addressPostalCode,
+    this.addressCountry,
   });
 
-  factory Delivery.fromJson(Map<String, dynamic> json) {
-    Supplier? provider;
-    if (json['delivery_provider'] != null) {
-      try {
-        provider = Supplier.fromJson(
-          json['delivery_provider'] as Map<String, dynamic>,
-        );
-      } catch (_) {}
+  factory DeliveryAddress.fromJson(Map<String, dynamic> json) {
+    return DeliveryAddress(
+      idAddress: (json['id_address'] as num?)?.toInt() ?? 0,
+      addressCity: json['address_city'] as String?,
+      addressStreet: json['address_street'] as String?,
+      addressPostalCode: json['address_postal_code'] as String?,
+      addressCountry: json['address_country'] as String?,
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+        'id_address': idAddress,
+        if (addressCity != null) 'address_city': addressCity,
+        if (addressStreet != null) 'address_street': addressStreet,
+        if (addressPostalCode != null) 'address_postal_code': addressPostalCode,
+        if (addressCountry != null) 'address_country': addressCountry,
+      };
+
+  String get fullAddress {
+    final parts = <String>[];
+    if (addressStreet != null && addressStreet!.isNotEmpty) {
+      parts.add(addressStreet!);
     }
-
-    DeliveryAddress? address;
-    if (json['delivery_address'] != null) {
-      try {
-        address = DeliveryAddress.fromJson(
-          json['delivery_address'] as Map<String, dynamic>,
-        );
-      } catch (_) {}
+    if (addressCity != null && addressCity!.isNotEmpty) parts.add(addressCity!);
+    if (addressPostalCode != null && addressPostalCode!.isNotEmpty) {
+      parts.add(addressPostalCode!);
     }
-
-    DeliveryInvoice? invoice;
-    if (json['invoice'] != null) {
-      try {
-        invoice = DeliveryInvoice.fromJson(
-          json['invoice'] as Map<String, dynamic>,
-        );
-      } catch (_) {}
+    if (addressCountry != null && addressCountry!.isNotEmpty) {
+      parts.add(addressCountry!);
     }
-
-    // Provider FK: read-side emits `delivery_provider_id`; also try
-    // `delivery_provider` as a fallback FK; last resort, provider id
-    // from the nested snapshot.
-    int? providerId = _safeIntNull(
-      json['delivery_provider_id'] ?? json['delivery_provider'],
-    );
-    if (providerId == null && provider != null) {
-      providerId = provider.idProductProvider;
-    }
-
-    // Recipient FKs: read-side emits `recipient_person_id` /
-    // `recipient_provider_id`, but `Delivery_API` uses `recipient_person`
-    // / `recipient_provider`. Accept both.
-    final recipientPerson = _safeInt(
-      json['recipient_person_id'] ?? json['recipient_person'],
-    );
-    final recipientProvider = _safeInt(
-      json['recipient_provider_id'] ?? json['recipient_provider'],
-    );
-
-    // Address FKs: read-side emits `address_id` /
-    // `current_address_id`; `Delivery_API` uses `delivery_address_id`
-    // / `delivery_current_address_id`. Accept both.
-    final addressId = _safeIntNull(
-      json['address_id'] ?? json['delivery_address_id'],
-    );
-    final currentAddressId = _safeIntNull(
-      json['current_address_id'] ?? json['delivery_current_address_id'],
-    );
-
-    return Delivery(
-      id_delivery: _safeInt(json['id_delivery']),
-      recipient_person: recipientPerson,
-      recipient_provider: recipientProvider,
-      delivery_package_count: _safeIntNull(json['delivery_package_count']),
-      delivery_total_weight: _readDecimal(json['delivery_total_weight']),
-      delivery_cargo_dimensions: json['delivery_cargo_dimensions'] as String?,
-      delivery_goods_description: json['delivery_goods_description'] as String?,
-      hs_code: json['hs_code'] as String?,
-      delivery_merchant_name: json['delivery_merchant_name'] as String?,
-      delivery_shipping_method:
-          (json['delivery_shipping_method'] as String?) ?? 'standard',
-      delivery_special_instructions:
-          json['delivery_special_instructions'] as String?,
-      delivery_status: DeliveryStatus.fromWire(
-        json['delivery_status'] as String?,
-      ),
-      delivery_address_id: addressId,
-      delivery_current_address_id: currentAddressId,
-      delivery_fee: _readDecimal(json['delivery_fee']),
-      delivery_invoice_ref: _safeIntNull(
-        json['delivery_invoice_ref'] ?? json['invoice_id'],
-      ),
-      delivery_provider_id: providerId,
-      delivery_broker_id: _safeIntNull(json['delivery_broker_id']),
-      delivery_source_type: json['delivery_source_type'] as String?,
-      delivery_source_id: _safeIntNull(json['delivery_source_id']),
-      delivery_created_at: _safeDateTime(
-        json['created_at'] ?? json['delivery_created_at'],
-      ),
-      delivery_updated_at: _safeDateTime(
-        json['updated_at'] ?? json['delivery_updated_at'],
-      ),
-      delivery_provider: provider,
-      delivery_address: address,
-      invoice: invoice,
-      delivery_broker: json['delivery_broker'] is Map
-          ? Map<String, dynamic>.from(json['delivery_broker'] as Map)
-          : null,
-    );
-  }
-
-  factory Delivery.fromDeliveryData(DeliveryData data) {
-    return Delivery(
-      id_delivery: data.idDelivery,
-      recipient_person: data.recipientPerson,
-      recipient_provider: data.recipientProvider,
-      delivery_package_count: data.deliveryPackageCount,
-      delivery_total_weight: data.deliveryTotalWeight,
-      delivery_cargo_dimensions: data.deliveryCargoDimensions,
-      delivery_goods_description: data.deliveryGoodsDescription,
-      hs_code: data.hsCode,
-      delivery_merchant_name: data.deliveryMerchantName,
-      delivery_shipping_method: data.deliveryShippingMethod,
-      delivery_special_instructions: data.deliverySpecialInstructions,
-      delivery_status: DeliveryStatus.fromWire(data.deliveryStatus),
-      delivery_address_id: data.deliveryAddressId,
-      delivery_current_address_id: data.deliveryCurrentAddressId,
-      delivery_fee: data.deliveryFee,
-      delivery_invoice_ref: data.deliveryInvoiceRef,
-      delivery_provider_id: data.deliveryProviderId,
-      delivery_broker_id: data.deliveryBrokerId,
-      delivery_source_type: data.deliverySourceType,
-      delivery_source_id: data.deliverySourceId,
-    );
-  }
-
-  static int _safeInt(dynamic value) {
-    if (value == null) return 0;
-    if (value is int) return value;
-    if (value is String) return int.tryParse(value) ?? 0;
-    if (value is double) return value.toInt();
-    return 0;
-  }
-
-  static int? _safeIntNull(dynamic value) {
-    if (value == null) return null;
-    if (value is int) return value;
-    if (value is String) return int.tryParse(value);
-    if (value is double) return value.toInt();
-    return null;
-  }
-
-  static DateTime? _safeDateTime(dynamic value) {
-    if (value == null) return null;
-    if (value is DateTime) return value;
-    if (value is String) return DateTime.tryParse(value);
-    return null;
-  }
-
-  Map<String, dynamic> toJson() {
-    return {
-      'id_delivery': id_delivery,
-      'recipient_person': recipient_person,
-      'recipient_provider': recipient_provider,
-      if (delivery_package_count != null)
-        'delivery_package_count': delivery_package_count,
-      if (delivery_total_weight != null)
-        'delivery_total_weight': _decimalToWire(delivery_total_weight!),
-      if (delivery_cargo_dimensions != null)
-        'delivery_cargo_dimensions': delivery_cargo_dimensions,
-      if (delivery_goods_description != null)
-        'delivery_goods_description': delivery_goods_description,
-      if (hs_code != null) 'hs_code': hs_code,
-      if (delivery_merchant_name != null)
-        'delivery_merchant_name': delivery_merchant_name,
-      'delivery_shipping_method': delivery_shipping_method,
-      if (delivery_special_instructions != null)
-        'delivery_special_instructions': delivery_special_instructions,
-      'delivery_status': delivery_status.wireValue,
-      if (delivery_address_id != null)
-        'delivery_address_id': delivery_address_id,
-      if (delivery_current_address_id != null)
-        'delivery_current_address_id': delivery_current_address_id,
-      if (delivery_fee != null) 'delivery_fee': _decimalToWire(delivery_fee!),
-      if (delivery_invoice_ref != null)
-        'delivery_invoice_ref': delivery_invoice_ref,
-      if (delivery_provider_id != null)
-        'delivery_provider_id': delivery_provider_id,
-      if (delivery_broker_id != null) 'delivery_broker_id': delivery_broker_id,
-      if (delivery_source_type != null)
-        'delivery_source_type': delivery_source_type,
-      if (delivery_source_id != null) 'delivery_source_id': delivery_source_id,
-      if (delivery_created_at != null)
-        'delivery_created_at': delivery_created_at!.toIso8601String(),
-      if (delivery_updated_at != null)
-        'delivery_updated_at': delivery_updated_at!.toIso8601String(),
-      if (delivery_provider != null)
-        'delivery_provider': delivery_provider!.toJson(),
-      if (delivery_address != null)
-        'delivery_address': delivery_address!.toJson(),
-      if (invoice != null) 'invoice': invoice!.toJson(),
-      if (delivery_broker != null) 'delivery_broker': delivery_broker,
-    };
-  }
-
-  Delivery copyWith({
-    int? id_delivery,
-    int? recipient_person,
-    int? recipient_provider,
-    int? delivery_package_count,
-    Decimal? delivery_total_weight,
-    String? delivery_cargo_dimensions,
-    String? delivery_goods_description,
-    String? hs_code,
-    String? delivery_merchant_name,
-    String? delivery_shipping_method,
-    String? delivery_special_instructions,
-    DeliveryStatus? delivery_status,
-    int? delivery_address_id,
-    int? delivery_current_address_id,
-    Decimal? delivery_fee,
-    int? delivery_invoice_ref,
-    int? delivery_provider_id,
-    int? delivery_broker_id,
-    String? delivery_source_type,
-    int? delivery_source_id,
-    DateTime? delivery_created_at,
-    DateTime? delivery_updated_at,
-    Supplier? delivery_provider,
-    DeliveryAddress? delivery_address,
-    DeliveryInvoice? invoice,
-    Map<String, dynamic>? delivery_broker,
-  }) {
-    return Delivery(
-      id_delivery: id_delivery ?? this.id_delivery,
-      recipient_person: recipient_person ?? this.recipient_person,
-      recipient_provider: recipient_provider ?? this.recipient_provider,
-      delivery_package_count:
-          delivery_package_count ?? this.delivery_package_count,
-      delivery_total_weight:
-          delivery_total_weight ?? this.delivery_total_weight,
-      delivery_cargo_dimensions:
-          delivery_cargo_dimensions ?? this.delivery_cargo_dimensions,
-      delivery_goods_description:
-          delivery_goods_description ?? this.delivery_goods_description,
-      hs_code: hs_code ?? this.hs_code,
-      delivery_merchant_name:
-          delivery_merchant_name ?? this.delivery_merchant_name,
-      delivery_shipping_method:
-          delivery_shipping_method ?? this.delivery_shipping_method,
-      delivery_special_instructions:
-          delivery_special_instructions ?? this.delivery_special_instructions,
-      delivery_status: delivery_status ?? this.delivery_status,
-      delivery_address_id: delivery_address_id ?? this.delivery_address_id,
-      delivery_current_address_id:
-          delivery_current_address_id ?? this.delivery_current_address_id,
-      delivery_fee: delivery_fee ?? this.delivery_fee,
-      delivery_invoice_ref: delivery_invoice_ref ?? this.delivery_invoice_ref,
-      delivery_provider_id: delivery_provider_id ?? this.delivery_provider_id,
-      delivery_broker_id: delivery_broker_id ?? this.delivery_broker_id,
-      delivery_source_type: delivery_source_type ?? this.delivery_source_type,
-      delivery_source_id: delivery_source_id ?? this.delivery_source_id,
-      delivery_created_at: delivery_created_at ?? this.delivery_created_at,
-      delivery_updated_at: delivery_updated_at ?? this.delivery_updated_at,
-      delivery_provider: delivery_provider ?? this.delivery_provider,
-      delivery_address: delivery_address ?? this.delivery_address,
-      invoice: invoice ?? this.invoice,
-      delivery_broker: delivery_broker ?? this.delivery_broker,
-    );
-  }
-
-  int? get providerId =>
-      delivery_provider?.idProductProvider ?? delivery_provider_id;
-  String? get providerName =>
-      delivery_provider?.displayName ?? delivery_provider?.providerName;
-  int? get providerOrgId => delivery_provider?.idProviderOrganisation;
-  String? get providerAddress => delivery_provider?.fullAddress;
-  String? get providerOrganisationName =>
-      delivery_provider?.providerOrganisationName;
-
-  String get addressFull => delivery_address?.fullAddress ?? 'No address';
-  String get invoiceTotal => invoice?.formattedTotal ?? 'DA 0.00';
-
-  bool get isPending => delivery_status.isPending;
-  bool get isProcessing => delivery_status.isProcessing;
-  bool get isInTransit => delivery_status.isInTransit;
-  bool get isOutForDelivery => delivery_status.isOutForDelivery;
-  bool get isDelivered => delivery_status.isDelivered;
-  bool get isCancelled => delivery_status.isCancelled;
-  bool get isFailed => delivery_status.isFailed;
-  bool get isReturned => delivery_status.isReturned;
-
-  bool get canBeCancelled => delivery_status.canBeCancelled;
-  bool get canBeUpdated => delivery_status.canBeUpdated;
-
-  static const Map<String, String> shippingMethodLabels = {
-    'standard': 'Standard Delivery',
-    'express': 'Express Delivery',
-    'overnight': 'Overnight Delivery',
-    'freight': 'Freight Shipping',
-    'pickup': 'Pickup',
-    'courier': 'Courier',
-    'same_day': 'Same Day',
-    'international': 'International',
-  };
-
-  String get shippingMethodLabel =>
-      shippingMethodLabels[delivery_shipping_method] ?? 'Standard Delivery';
-
-  String get formattedWeight =>
-      '${(delivery_total_weight ?? Decimal.zero).toStringAsFixed(2)} kg';
-
-  String get formattedFee =>
-      'DA ${(delivery_fee ?? Decimal.zero).toStringAsFixed(2)}';
-
-  String get formattedPackageCount {
-    final count = delivery_package_count ?? 0;
-    return '$count ${count == 1 ? 'package' : 'packages'}';
-  }
-
-  Order? get order {
-    final list = invoice?.placedOrder;
-    if (list == null || list.isEmpty) return null;
-    return list.first;
-  }
-
-  List<OrderedItem> get allOrderItems => order?.items ?? const [];
-
-  int? get deliveryProviderOwnerId => delivery_provider?.productProviderOwnerId;
-
-  List<OrderedItem> get orderItems => itemsForDelivery();
-
-  List<OrderedItem> itemsForDelivery() {
-    final all = allOrderItems;
-    if (all.isEmpty) return const [];
-
-    final targetProviderId = delivery_provider_id;
-    final targetOwnerId = deliveryProviderOwnerId;
-
-    return all.where((item) {
-      final embedded = item.orderedProduct;
-
-      if (embedded != null &&
-          embedded.productProviderId > 0 &&
-          targetProviderId != null) {
-        return embedded.productProviderId == targetProviderId;
-      }
-
-      if (embedded != null &&
-          embedded.productOwner > 0 &&
-          targetOwnerId != null) {
-        return embedded.productOwner == targetOwnerId;
-      }
-
-      return true;
-    }).toList();
-  }
-
-  bool get hasDetailedOrder => allOrderItems.isNotEmpty;
-
-  /// Sum of every line's [OrderedItem.totalPrice], in [Decimal].
-  Decimal deliverySubtotal() =>
-      orderItems.fold(Decimal.zero, (sum, item) => sum + item.totalPrice);
-
-  /// [Order.orderDiscount] as a [Decimal], or `Decimal.zero`.
-  Decimal get orderDiscount => order?.orderDiscount ?? Decimal.zero;
-
-  /// [deliverySubtotal] minus [orderDiscount], in [Decimal].
-  Decimal get deliveryNetTotal => deliverySubtotal() - orderDiscount;
-
-  bool get isValidForCreation {
-    return (delivery_address_id ?? 0) > 0 ||
-        (delivery_current_address_id ?? 0) > 0 ||
-        recipient_person > 0 ||
-        recipient_provider > 0;
+    return parts.join(', ');
   }
 
   @override
-  String toString() {
-    return 'Delivery(id: $id_delivery, status: $delivery_status, '
-        'provider: ${providerName ?? delivery_provider_id}, '
-        'items: ${orderItems.length})';
-  }
-
-  @override
-  bool operator ==(Object other) =>
-      identical(this, other) ||
-      other is Delivery &&
-          runtimeType == other.runtimeType &&
-          id_delivery == other.id_delivery;
-
-  @override
-  int get hashCode => id_delivery.hashCode;
+  String toString() => fullAddress;
 }
 
-// ============================================================================
-// DELIVERY DATA (LEGACY)
-// ============================================================================
-
-/// Legacy snapshot of a delivery. Kept for backward compatibility with
-/// callers that reference `DeliveryData` directly; new code should use
-/// [Delivery].
-///
-/// ## Money
-///
-/// [deliveryTotalWeight] and [deliveryFee] are [Decimal], matching
-/// [Delivery].
 class DeliveryData {
   int idDelivery;
   int recipientPerson;
@@ -844,26 +633,25 @@ class DeliveryData {
 
   factory DeliveryData.fromDelivery(Delivery delivery) {
     return DeliveryData(
-      idDelivery: delivery.id_delivery,
-      recipientPerson: delivery.recipient_person,
-      recipientProvider: delivery.recipient_provider,
-      deliveryPackageCount: delivery.delivery_package_count,
-      deliveryTotalWeight: delivery.delivery_total_weight,
-      deliveryCargoDimensions: delivery.delivery_cargo_dimensions,
-      deliveryGoodsDescription: delivery.delivery_goods_description,
-      hsCode: delivery.hs_code,
-      deliveryMerchantName: delivery.delivery_merchant_name,
-      deliveryShippingMethod: delivery.delivery_shipping_method,
-      deliverySpecialInstructions: delivery.delivery_special_instructions,
-      deliveryStatus: delivery.delivery_status.wireValue,
-      deliveryAddressId: delivery.delivery_address_id,
-      deliveryCurrentAddressId: delivery.delivery_current_address_id,
-      deliveryFee: delivery.delivery_fee,
-      deliveryInvoiceRef: delivery.delivery_invoice_ref,
-      deliveryProviderId: delivery.delivery_provider_id,
-      deliveryBrokerId: delivery.delivery_broker_id,
-      deliverySourceType: delivery.delivery_source_type,
-      deliverySourceId: delivery.delivery_source_id,
+      idDelivery: delivery.idDelivery,
+      recipientPerson: delivery.recipientPersonId ?? 0,
+      recipientProvider: delivery.recipientProviderId ?? 0,
+      deliveryPackageCount: delivery.deliveryPackageCount,
+      deliveryTotalWeight: delivery.deliveryTotalWeight,
+      deliveryCargoDimensions: delivery.deliveryCargoDimensions,
+      deliveryGoodsDescription: delivery.deliveryGoodsDescription,
+      hsCode: delivery.hsCode,
+      deliveryShippingMethod: delivery.deliveryShippingMethod ?? "",
+      deliverySpecialInstructions: delivery.specialInstructions,
+      deliveryStatus: delivery.deliveryStatus.wireValue,
+      deliveryAddressId: delivery.addressId,
+      deliveryCurrentAddressId: delivery.currentAddressId,
+      deliveryFee: delivery.deliveryFee,
+      deliveryInvoiceRef: delivery.deliveryInvoiceRef,
+      deliveryProviderId: delivery.deliveryProviderId,
+      deliveryBrokerId: delivery.deliveryBrokerId,
+      deliverySourceType: delivery.deliverySourceType,
+      deliverySourceId: delivery.deliverySourceId,
     );
   }
 
@@ -959,8 +747,6 @@ class DeliveryData {
     );
   }
 
-  Delivery toDelivery() => Delivery.fromDeliveryData(this);
-
   Map<String, dynamic> toJson() {
     return {
       'id_delivery': idDelivery,
@@ -996,39 +782,3 @@ class DeliveryData {
     };
   }
 }
-
-// ============================================================================
-// EXTENSIONS
-// ============================================================================
-
-extension DeliveryConversion on DeliveryData {
-  Delivery toDeliveryModel() => Delivery.fromDeliveryData(this);
-}
-
-extension DeliveryDataConversion on Delivery {
-  DeliveryData toDeliveryData() => DeliveryData.fromDelivery(this);
-}
-
-// ============================================================================
-// Decimal helpers
-// ============================================================================
-
-/// Coerces any JSON value to [Decimal].
-Decimal? _readDecimal(dynamic v) {
-  if (v == null) return null;
-  if (v is Decimal) return v;
-  if (v is int) return Decimal.fromInt(v);
-  if (v is double) {
-    if (v.isNaN || v.isInfinite) return null;
-    return Decimal.tryParse(v.toString());
-  }
-  if (v is String) return Decimal.tryParse(v);
-  return null;
-}
-
-/// Converts a [Decimal] to the shortest `double` that round-trips.
-/// For the JSON wire boundary only — never use this for arithmetic.
-double _decimalToDouble(Decimal v) => double.parse(v.toString());
-
-/// Serialises a [Decimal] for JSON.
-num _decimalToWire(Decimal v) => _decimalToDouble(v);

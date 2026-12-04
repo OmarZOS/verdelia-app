@@ -1,13 +1,20 @@
 // lib/provider_store/components/delivery/DeliveryDetailsSheet.dart
 
+import 'package:decimal/decimal.dart';
 import 'package:event/delivery_change_notifier.dart';
 import 'package:event/product_change_notifier.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:provider_store/components/delivery/DeliveryCard.dart';
+import 'package:verdelia_core/business/DeliveryBroker.dart';
+import 'package:verdelia_core/business/delivery_provider.dart';
+import 'package:verdelia_core/business/finance/FinancialDocument.dart';
+import 'package:verdelia_core/business/finance/OrderedItem.dart';
+import 'DeliveryTransitionSheet.dart';
 import 'package:verdelia_core/business/Delivery.dart';
 import 'package:verdelia_core/business/Product.dart';
 import 'package:verdelia_localizations/gen_l10n/app_localizations.dart';
 import 'package:provider/provider.dart';
-import 'package:provider_store/components/orders/details/delivery_details_screen.dart';
 
 /// Edit-only sheet for a delivery's metadata: packages, shipping
 /// method, broker, goods description, and the products attached to
@@ -15,6 +22,10 @@ import 'package:provider_store/components/orders/details/delivery_details_screen
 ///
 /// Does not advance the delivery's status. Transitions are handled
 /// by `DeliveryTransitionSheet`.
+///
+/// Read-only context blocks (invoice and its ordered items) are shown
+/// at the top — they belong to the invoice workflow, not the delivery
+/// metadata the sheet edits.
 class DeliveryDetailsSheet extends StatefulWidget {
   final DeliveryChangeNotifier notifier;
   final Delivery delivery;
@@ -54,7 +65,7 @@ class DeliveryDetailsSheet extends StatefulWidget {
         focusOn: focusOn,
         onCommit: onCommit ??
             (fields) => notifier.updateDetails(
-                  delivery.id_delivery,
+                  delivery.idDelivery,
                   body: fields,
                 ),
       ),
@@ -63,15 +74,6 @@ class DeliveryDetailsSheet extends StatefulWidget {
 
   @override
   State<DeliveryDetailsSheet> createState() => _DeliveryDetailsSheetState();
-}
-
-enum DeliveryDetailsFocus {
-  recipient,
-  destination,
-  packages,
-  products,
-  shipping,
-  additional,
 }
 
 class _DeliveryDetailsSheetState extends State<DeliveryDetailsSheet> {
@@ -95,12 +97,6 @@ class _DeliveryDetailsSheetState extends State<DeliveryDetailsSheet> {
 
   int? _selectedBrokerId;
 
-  /// Total cargo weight, in kilograms. Kept as `double` internally
-  /// because it aggregates user-typed measurements (parsed from text
-  /// fields via `double.tryParse`), and the only places it crosses a
-  /// type boundary are reads from `Delivery.delivery_total_weight`
-  /// (now `Decimal`) and writes back to the wire payload (which the
-  /// server still accepts as a JSON number).
   double? _totalWeight;
 
   static const _shippingMethods = [
@@ -124,20 +120,10 @@ class _DeliveryDetailsSheetState extends State<DeliveryDetailsSheet> {
 
     final delivery = widget.delivery;
 
-    // `Delivery.delivery_total_weight` is `Decimal?` after the
-    // migration; convert to `double` for the internal accumulator.
-    // The value is a measurement, not money, so `double` is fine
-    // here — the read is lossless for any two-decimal kilogram
-    // value the backend could store.
-    _totalWeight = delivery.delivery_total_weight?.toDouble();
+    _totalWeight = delivery.deliveryTotalWeight?.toDouble();
     _weightController.text = _totalWeight?.toString() ?? '';
 
-    // Each package is one entry in the comma-separated list. Each
-    // entry has the shape `<L>x<W>x<H><unit>:<weight><weight_unit>`,
-    // e.g. `5x5x5m:1.5kg`. The parser tolerates both the new form
-    // and the legacy `<L>x<W>x<H>` form (no weight, unit defaults to
-    // meters).
-    final rawDimensions = delivery.delivery_cargo_dimensions ?? '';
+    final rawDimensions = delivery.deliveryCargoDimensions ?? '';
     if (rawDimensions.trim().isNotEmpty) {
       final segments = rawDimensions
           .split(RegExp(r'\s*,\s*'))
@@ -150,24 +136,17 @@ class _DeliveryDetailsSheetState extends State<DeliveryDetailsSheet> {
       _packages.add(_PackageInput());
     }
 
-    _goodsController.text = delivery.delivery_goods_description ?? '';
-    _merchantController.text = delivery.delivery_merchant_name ?? '';
-    _instructionsController.text = delivery.delivery_special_instructions ?? '';
-    _hsCodeController.text = delivery.hs_code ?? '';
-    _shippingMethod = delivery.delivery_shipping_method;
+    _goodsController.text = delivery.deliveryGoodsDescription ?? '';
+    _instructionsController.text = delivery.specialInstructions ?? '';
+    _hsCodeController.text = delivery.hsCode ?? '';
+    _shippingMethod = delivery.deliveryShippingMethod ?? '';
 
-    // `Delivery.delivery_fee` is `Decimal?` after the migration.
-    // `.toString()` is deterministic — `Decimal("25.00")` → `"25.00"`,
-    // `Decimal("25")` → `"25"`. The text field re-parses it on save,
-    // so either form round-trips correctly.
-    _feeController.text = delivery.delivery_fee?.toString() ?? '';
+    _feeController.text = delivery.deliveryFee?.toString() ?? '';
 
-    final rawBrokerId = delivery.delivery_broker_id;
+    final rawBrokerId = delivery.deliveryBrokerId;
     _selectedBrokerId =
         (rawBrokerId == null || rawBrokerId == 0) ? null : rawBrokerId;
 
-    // Load brokers once. If the notifier already has them, this is a
-    // no-op; the picker's retry button covers the failure case.
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       widget.notifier.fetchBrokers();
@@ -195,7 +174,7 @@ class _DeliveryDetailsSheetState extends State<DeliveryDetailsSheet> {
 
   int get _effectiveProviderId => widget.providerId > 0
       ? widget.providerId
-      : (widget.delivery.delivery_provider_id ?? 0);
+      : (widget.delivery.deliveryProviderId ?? 0);
 
   @override
   void dispose() {
@@ -224,6 +203,7 @@ class _DeliveryDetailsSheetState extends State<DeliveryDetailsSheet> {
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     final l10n = AppLocalizations.of(context)!;
+    final items = widget.delivery.orderedItems;
 
     return Container(
       height: MediaQuery.of(context).size.height * 0.92,
@@ -242,6 +222,39 @@ class _DeliveryDetailsSheetState extends State<DeliveryDetailsSheet> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
+                    // ── Invoice (read-only context) ──
+                    if (widget.delivery.invoice != null) ...[
+                      _section(
+                        l10n.deliveryDetails,
+                        Icons.receipt_long_outlined,
+                      ),
+                      _invoiceBlock(widget.delivery.invoice!, l10n),
+                      const SizedBox(height: 8),
+                    ],
+
+                    // ── Items (read-only context) ──
+                    if (items.isNotEmpty) ...[
+                      _section(
+                        l10n.deliveryDetailSectionItems,
+                        Icons.shopping_bag_outlined,
+                      ),
+                      _itemsBlock(items, l10n),
+                      const SizedBox(height: 8),
+                    ],
+
+                    if (widget.delivery.deliveryProvider != null) ...[
+                      _section(l10n.deliveryDetailSectionProvider,
+                          Icons.storefront_outlined),
+                      _providerBlock(widget.delivery.deliveryProvider!, l10n),
+                      const SizedBox(height: 8),
+                    ],
+                    if (widget.delivery.deliveryBroker != null) ...[
+                      _section(l10n.deliveryDetailSectionBroker,
+                          Icons.handshake_outlined),
+                      _brokerBlock(widget.delivery.deliveryBroker!, l10n),
+                      const SizedBox(height: 8),
+                    ],
+
                     _section(l10n.deliveryDetailsSectionProducts,
                         Icons.inventory_2_outlined),
                     _productSelection(l10n),
@@ -327,7 +340,529 @@ class _DeliveryDetailsSheetState extends State<DeliveryDetailsSheet> {
     );
   }
 
-  // ── Products ──
+  // ── Invoice (read-only) ──
+
+  Widget _invoiceBlock(FinancialDocument inv, AppLocalizations l10n) {
+    final cs = Theme.of(context).colorScheme;
+    final theme = Theme.of(context);
+
+    final rows = <Widget>[];
+
+    void add(String label, String? value, {bool copyable = false}) {
+      if (value == null) return;
+      final text = value.trim();
+      if (text.isEmpty || text == 'null') return;
+      rows.add(_InfoRow(label: label, value: text, copyable: copyable));
+    }
+
+    add(
+      l10n.deliveryDetailFieldInvoiceNumber,
+      inv.documentNumber,
+      copyable: true,
+    );
+    add(
+      l10n.deliveryDetailFieldInvoiceStatus,
+      _invoiceStatusLabel(inv, l10n),
+    );
+    add(
+      l10n.deliveryDetailFieldInvoiceIssued,
+      _fmtDate(inv.issueDate),
+    );
+    if (inv.dueDate != null) {
+      add(
+        l10n.deliveryDetailFieldInvoiceDue,
+        _fmtDate(inv.dueDate!),
+      );
+    }
+    add(
+      l10n.deliveryDetailFieldInvoiceTotal,
+      l10n.price(inv.documentAmount.toStringAsFixed(2)),
+    );
+    if (inv.totalReceived > Decimal.zero) {
+      add(
+        l10n.paid,
+        l10n.price(inv.totalReceived.toStringAsFixed(2)),
+      );
+    }
+    if (inv.outstandingBalance > Decimal.zero) {
+      add(
+        l10n.outstanding,
+        l10n.price(inv.outstandingBalance.toStringAsFixed(2)),
+      );
+    }
+    if (inv.additionalFees > Decimal.zero) {
+      add(
+        l10n.deliveryDetailFieldInvoiceAdditional,
+        l10n.price(inv.additionalFees.toStringAsFixed(2)),
+      );
+    }
+
+    if (rows.isEmpty) return const SizedBox.shrink();
+
+    final statusColor = _invoiceStatusColor(inv, cs);
+
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: cs.surfaceContainerHighest.withOpacity(0.35),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: cs.outlineVariant.withOpacity(0.5)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 4,
+                ),
+                decoration: BoxDecoration(
+                  color: statusColor.withOpacity(0.14),
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: Text(
+                  inv.displayPaymentStatus.toUpperCase(),
+                  style: theme.textTheme.labelSmall?.copyWith(
+                    fontWeight: FontWeight.w800,
+                    color: statusColor,
+                    letterSpacing: 0.4,
+                  ),
+                ),
+              ),
+              const Spacer(),
+              if (inv.isOverdue)
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      Icons.warning_amber_rounded,
+                      size: 14,
+                      color: statusColor,
+                    ),
+                    const SizedBox(width: 4),
+                    Text(
+                      l10n.deliveryDetailFieldInvoiceOverdue(inv.daysOverdue),
+                      style: theme.textTheme.labelSmall?.copyWith(
+                        color: statusColor,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ],
+                ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          ...rows,
+          if (inv.paymentPercentage > Decimal.zero &&
+              inv.paymentPercentage < Decimal.fromInt(100)) ...[
+            const SizedBox(height: 12),
+            _paymentProgress(inv, cs),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _paymentProgress(FinancialDocument inv, ColorScheme cs) {
+    final pct = inv.paymentPercentage.toDouble() / 100.0;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Expanded(
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(4),
+                child: LinearProgressIndicator(
+                  value: pct.clamp(0.0, 1.0),
+                  minHeight: 6,
+                  backgroundColor: cs.surfaceContainerHighest,
+                  valueColor: AlwaysStoppedAnimation<Color>(cs.primary),
+                ),
+              ),
+            ),
+            const SizedBox(width: 8),
+            Text(
+              '${(pct * 100).toStringAsFixed(0)}%',
+              style: TextStyle(
+                fontSize: 11,
+                fontWeight: FontWeight.w700,
+                color: cs.primary,
+                fontFeatures: const [FontFeature.tabularFigures()],
+              ),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+
+  String _invoiceStatusLabel(FinancialDocument inv, AppLocalizations l10n) {
+    switch (inv.paymentStatus) {
+      case 'paid':
+        return l10n.invoiceStatusPaid;
+      case 'partially_paid':
+        return l10n.invoiceStatusPartiallyPaid;
+      case 'refunded':
+        return l10n.invoiceStatusRefunded;
+      case 'cancelled':
+      case 'canceled':
+        return l10n.invoiceStatusCancelled;
+      case 'unpaid':
+      default:
+        return l10n.invoiceStatusUnpaid;
+    }
+  }
+
+  Color _invoiceStatusColor(FinancialDocument inv, ColorScheme cs) {
+    if (inv.isPaid) return Colors.green;
+    if (inv.isOverdue) return cs.error;
+    if (inv.isPartiallyPaid) return Colors.orange;
+    if (inv.isCanceled) return cs.onSurfaceVariant;
+    return Colors.blue;
+  }
+
+  static String _fmtDate(DateTime dt) => '${dt.day.toString().padLeft(2, '0')}/'
+      '${dt.month.toString().padLeft(2, '0')}/'
+      '${dt.year}';
+
+  // ── Items (read-only) ──
+
+  Widget _itemsBlock(List<OrderedItem> items, AppLocalizations l10n) {
+    final cs = Theme.of(context).colorScheme;
+    final theme = Theme.of(context);
+
+    return Container(
+      padding: const EdgeInsets.fromLTRB(12, 6, 12, 12),
+      decoration: BoxDecoration(
+        color: cs.surfaceContainerHighest.withOpacity(0.35),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: cs.outlineVariant.withOpacity(0.5)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          for (var i = 0; i < items.length; i++) ...[
+            _itemRow(items[i], i, cs, theme, l10n),
+            if (i != items.length - 1)
+              Divider(
+                height: 16,
+                color: cs.outlineVariant.withOpacity(0.3),
+              ),
+          ],
+          const SizedBox(height: 10),
+          _totalsBlock(items, cs, theme, l10n),
+        ],
+      ),
+    );
+  }
+
+  Widget _itemRow(
+    OrderedItem item,
+    int index,
+    ColorScheme cs,
+    ThemeData theme,
+    AppLocalizations l10n,
+  ) {
+    final product = item.orderedProduct;
+    final name = (product?.productName.trim().isNotEmpty ?? false)
+        ? product!.productName
+        : l10n.deliveryDetailsProductFallback(item.orderedProductId ?? 0);
+    final brand = product?.productBrand.trim() ?? '';
+    final isDelivered = item.isDelivered;
+
+    // Prefer the nested delivery status when present; fall back to
+    // the line's own status string.
+    final statusLabel = _itemDeliveryStatusLabel(item, l10n);
+
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Container(
+          width: 32,
+          height: 32,
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            color: cs.primary.withOpacity(0.10),
+            borderRadius: BorderRadius.circular(8),
+          ),
+          child: Text(
+            '${index + 1}',
+            style: theme.textTheme.labelMedium?.copyWith(
+              fontWeight: FontWeight.w700,
+              color: cs.primary,
+            ),
+          ),
+        ),
+        const SizedBox(width: 12),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                name,
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  fontWeight: FontWeight.w600,
+                  color: cs.onSurface,
+                ),
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+              ),
+              if (brand.isNotEmpty) ...[
+                const SizedBox(height: 2),
+                Text(
+                  brand,
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: cs.onSurfaceVariant,
+                  ),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ],
+              const SizedBox(height: 4),
+              Row(
+                children: [
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 6,
+                      vertical: 2,
+                    ),
+                    decoration: BoxDecoration(
+                      color: cs.surface,
+                      borderRadius: BorderRadius.circular(6),
+                      border: Border.all(
+                        color: cs.outlineVariant.withOpacity(0.5),
+                      ),
+                    ),
+                    child: Text(
+                      '× ${item.orderedQuantity}',
+                      style: theme.textTheme.labelSmall?.copyWith(
+                        fontWeight: FontWeight.w700,
+                        color: cs.onSurface,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  Text(
+                    '${l10n.price(item.unitPrice.toStringAsFixed(2))} / unit',
+                    style: theme.textTheme.labelSmall?.copyWith(
+                      color: cs.onSurfaceVariant,
+                    ),
+                  ),
+                ],
+              ),
+              if (statusLabel != null) ...[
+                const SizedBox(height: 4),
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      isDelivered
+                          ? Icons.check_circle_rounded
+                          : Icons.local_shipping_outlined,
+                      size: 12,
+                      color: isDelivered
+                          ? Colors.green.shade600
+                          : cs.onSurfaceVariant,
+                    ),
+                    const SizedBox(width: 4),
+                    Text(
+                      statusLabel,
+                      style: theme.textTheme.labelSmall?.copyWith(
+                        color: isDelivered
+                            ? Colors.green.shade700
+                            : cs.onSurfaceVariant,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ],
+          ),
+        ),
+        const SizedBox(width: 8),
+        Text(
+          l10n.price(item.totalPrice.toStringAsFixed(2)),
+          style: theme.textTheme.bodyMedium?.copyWith(
+            fontWeight: FontWeight.w700,
+            color: cs.onSurface,
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _totalsBlock(
+    List<OrderedItem> items,
+    ColorScheme cs,
+    ThemeData theme,
+    AppLocalizations l10n,
+  ) {
+    final subtotal = items.fold(
+      Decimal.zero,
+      (sum, item) => sum + item.priceBeforeVat,
+    );
+    final vatTotal = items.fold(
+      Decimal.zero,
+      (sum, item) => sum + item.vatAmount,
+    );
+    final deliveryTotal = items.fold(
+      Decimal.zero,
+      (sum, item) => sum + (item.orderedItemDeliveryFee ?? Decimal.zero),
+    );
+    final total = items.fold(
+      Decimal.zero,
+      (sum, item) => sum + item.totalPrice,
+    );
+
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: cs.surface,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: cs.outlineVariant.withOpacity(0.4)),
+      ),
+      child: Column(
+        children: [
+          _totalsLine(
+            theme,
+            cs,
+            l10n.subtotal,
+            l10n.price(subtotal.toStringAsFixed(2)),
+          ),
+          if (vatTotal > Decimal.zero) ...[
+            const SizedBox(height: 4),
+            _totalsLine(
+              theme,
+              cs,
+              l10n.vatLabel,
+              l10n.price(vatTotal.toStringAsFixed(2)),
+              valueColor: Colors.blue.shade700,
+            ),
+          ],
+          if (deliveryTotal > Decimal.zero) ...[
+            const SizedBox(height: 4),
+            _totalsLine(
+              theme,
+              cs,
+              l10n.deliveryDetailSectionItems,
+              l10n.price(deliveryTotal.toStringAsFixed(2)),
+              valueColor: Colors.orange.shade700,
+            ),
+          ],
+          const Divider(height: 16),
+          _totalsLine(
+            theme,
+            cs,
+            l10n.deliveryDetailTotalsTotal,
+            l10n.price(total.toStringAsFixed(2)),
+            emphasized: true,
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _totalsLine(
+    ThemeData theme,
+    ColorScheme cs,
+    String label,
+    String value, {
+    Color? valueColor,
+    bool emphasized = false,
+  }) {
+    return Row(
+      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+      children: [
+        Text(
+          label,
+          style: theme.textTheme.bodySmall?.copyWith(
+            color: cs.onSurfaceVariant,
+            fontWeight: emphasized ? FontWeight.w700 : FontWeight.w500,
+          ),
+        ),
+        Text(
+          value,
+          style: theme.textTheme.bodyMedium?.copyWith(
+            fontWeight: emphasized ? FontWeight.w800 : FontWeight.w600,
+            color: valueColor ?? cs.onSurface,
+          ),
+        ),
+      ],
+    );
+  }
+
+  /// Localized delivery status for an item, or `null` when the line
+  /// has no status to show.
+  ///
+  /// Prefers the nested `delivery.deliveryStatus` (typed enum) and
+  /// falls back to the flat `orderedItemDeliveryStatus` string the
+  /// wire sometimes carries without a nested delivery record.
+  String? _itemDeliveryStatusLabel(
+    OrderedItem item,
+    AppLocalizations l10n,
+  ) {
+    final nested = item.delivery?.deliveryStatus;
+    if (nested != null) {
+      switch (nested) {
+        case DeliveryStatus.pending:
+          return l10n.pending;
+        case DeliveryStatus.processing:
+          return l10n.processing;
+        case DeliveryStatus.confirmed:
+          return l10n.deliveryConfirmed;
+        case DeliveryStatus.shipped:
+          return l10n.shippedTxt;
+        case DeliveryStatus.inTransit:
+          return l10n.inTransitTxt;
+        case DeliveryStatus.outForDelivery:
+          return l10n.deliveryOutForDelivery;
+        case DeliveryStatus.delivered:
+          return l10n.deliveredTxt;
+        case DeliveryStatus.failed:
+          return l10n.failed;
+        case DeliveryStatus.cancelled:
+          return l10n.canceled;
+        case DeliveryStatus.returned:
+          return l10n.deliveryReturned;
+        case DeliveryStatus.refunded:
+          return l10n.refunded;
+      }
+    }
+
+    final raw = item.orderedItemDeliveryStatus?.toLowerCase();
+    if (raw == null || raw.isEmpty) return null;
+    switch (raw) {
+      case 'pending':
+        return l10n.pending;
+      case 'processing':
+        return l10n.processing;
+      case 'confirmed':
+        return l10n.deliveryConfirmed;
+      case 'shipped':
+        return l10n.shippedTxt;
+      case 'in_transit':
+        return l10n.inTransitTxt;
+      case 'out_for_delivery':
+        return l10n.deliveryOutForDelivery;
+      case 'delivered':
+        return l10n.deliveredTxt;
+      case 'failed':
+        return l10n.failed;
+      case 'cancelled':
+      case 'canceled':
+        return l10n.canceled;
+      case 'returned':
+        return l10n.deliveryReturned;
+      default:
+        return raw;
+    }
+  }
+
+  // ── Products (selection) ──
 
   Widget _productSelection(AppLocalizations l10n) {
     final cs = Theme.of(context).colorScheme;
@@ -856,13 +1391,6 @@ class _DeliveryDetailsSheetState extends State<DeliveryDetailsSheet> {
     );
   }
 
-  /// Sum every package's weight, normalized to kilograms. Packages
-  /// entered in grams contribute `weight / 1000`.
-  ///
-  /// Stays `double` because weight is a measurement, not money, and
-  /// the only place this value crosses a `Decimal` boundary is the
-  /// read from `Delivery.delivery_total_weight` (already converted to
-  /// `double` in `initState`) and the write back to the wire payload.
   double? _sumPackageWeights() {
     double totalKg = 0;
     bool any = false;
@@ -1103,11 +1631,6 @@ class _DeliveryDetailsSheetState extends State<DeliveryDetailsSheet> {
   }
 
   Map<String, dynamic> _buildFields() {
-    // Serialize packages to the compact wire form:
-    //
-    //     <L>x<W>x<H><unit>:<weight><weight_unit>
-    //
-    // One entry per package, joined with `, `.
     final dimensionsWire =
         _packages.map((p) => p.toWire()).where((s) => s.isNotEmpty).join(', ');
 
@@ -1116,22 +1639,14 @@ class _DeliveryDetailsSheetState extends State<DeliveryDetailsSheet> {
 
     return {
       'delivery_package_count': _packages.length,
-      // `_totalWeight` is `double?` internally; the wire payload
-      // takes a JSON number, which is what `double` produces.
       'delivery_total_weight': _totalWeight ?? _sumPackageWeights(),
       'delivery_cargo_dimensions': dimensionsWire,
       'delivery_shipping_method': _shippingMethod,
       'delivery_broker_id': _selectedBrokerId,
-      // The server model for `delivery_fee` is `Optional[float]`; a
-      // `double` is the right wire type. `Delivery.delivery_fee` is
-      // `Decimal?` after the client migration, but the write path
-      // still emits a JSON number.
       if (feeText.isNotEmpty && double.tryParse(feeText) != null)
         'delivery_fee': double.parse(feeText),
       if (_goodsController.text.trim().isNotEmpty)
         'delivery_goods_description': _goodsController.text.trim(),
-      if (_merchantController.text.trim().isNotEmpty)
-        'delivery_merchant_name': _merchantController.text.trim(),
       if (_instructionsController.text.trim().isNotEmpty)
         'delivery_special_instructions': _instructionsController.text.trim(),
       if (_hsCodeController.text.trim().isNotEmpty)
@@ -1167,6 +1682,132 @@ class _DeliveryDetailsSheetState extends State<DeliveryDetailsSheet> {
     } finally {
       if (mounted) setState(() => _isLoading = false);
     }
+  }
+
+  Widget _providerBlock(DeliveryProvider provider, AppLocalizations l10n) {
+    final cs = Theme.of(context).colorScheme;
+    final theme = Theme.of(context);
+    final rows = <Widget>[];
+
+    void add(String label, String? value, {bool copyable = false}) {
+      if (value == null || value.trim().isEmpty) return;
+      rows.add(_InfoRow(label: label, value: value, copyable: copyable));
+    }
+
+    add(l10n.deliveryDetailFieldProviderId,
+        provider.idProductProvider.toString(),
+        copyable: true);
+    add(l10n.deliveryDetailFieldProviderUserId, provider.userId?.toString(),
+        copyable: true);
+    add(l10n.deliveryDetailFieldProviderWalletId, provider.walletId?.toString(),
+        copyable: true);
+    add(l10n.deliveryDetailFieldProviderTypeId, provider.typeId?.toString(),
+        copyable: true);
+    add(
+      l10n.verifiedLabel,
+      provider.verified == null
+          ? l10n.unknownLabel
+          : provider.verified!
+              ? l10n.verifiedLabel
+              : l10n.unverifiedLabel,
+    );
+
+    if (rows.isEmpty) return const SizedBox.shrink();
+
+    return Container(
+      padding: const EdgeInsets.fromLTRB(12, 6, 12, 12),
+      decoration: BoxDecoration(
+        color: cs.surfaceContainerHighest.withOpacity(0.35),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: cs.outlineVariant.withOpacity(0.5)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 8),
+            child: Text(
+              provider.displayName,
+              style: theme.textTheme.titleSmall?.copyWith(
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ),
+          const Divider(height: 1),
+          const SizedBox(height: 8),
+          ...rows,
+        ],
+      ),
+    );
+  }
+
+  Widget _brokerBlock(DeliveryBroker broker, AppLocalizations l10n) {
+    final cs = Theme.of(context).colorScheme;
+    final theme = Theme.of(context);
+    final rows = <Widget>[];
+
+    void add(String label, String? value, {bool copyable = false}) {
+      if (value == null || value.trim().isEmpty) return;
+      rows.add(_InfoRow(label: label, value: value, copyable: copyable));
+    }
+
+    add(l10n.deliveryDetailFieldBrokerId, broker.id.toString(), copyable: true);
+    add(l10n.deliveryDetailFieldBrokerName, broker.name);
+    add(l10n.deliveryDetailFieldBrokerLabel, broker.label);
+    add(l10n.deliveryDetailFieldBrokerWalletId, broker.walletId?.toString(),
+        copyable: true);
+    add(
+      l10n.deliveryDetailFieldBrokerVerified,
+      broker.verified ? l10n.verifiedLabel : l10n.unverifiedLabel,
+    );
+
+    return Container(
+      padding: const EdgeInsets.fromLTRB(12, 6, 12, 12),
+      decoration: BoxDecoration(
+        color: cs.surfaceContainerHighest.withOpacity(0.35),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: cs.outlineVariant.withOpacity(0.5)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 8),
+            child: Row(
+              children: [
+                if (broker.logoUrl != null && broker.logoUrl!.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.only(right: 8),
+                    child: ClipRRect(
+                      borderRadius: BorderRadius.circular(6),
+                      child: Image.network(
+                        broker.logoUrl!,
+                        width: 24,
+                        height: 24,
+                        fit: BoxFit.contain,
+                        errorBuilder: (_, __, ___) => const SizedBox.shrink(),
+                      ),
+                    ),
+                  ),
+                Expanded(
+                  child: Text(
+                    broker.displayName,
+                    style: theme.textTheme.titleSmall?.copyWith(
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+                if (broker.verified)
+                  Icon(Icons.verified_rounded, size: 16, color: cs.primary),
+              ],
+            ),
+          ),
+          const Divider(height: 1),
+          const SizedBox(height: 8),
+          ...rows,
+        ],
+      ),
+    );
   }
 }
 
@@ -1257,5 +1898,86 @@ class _PackageInput {
     width.dispose();
     height.dispose();
     weight.dispose();
+  }
+}
+
+/// Read-only info row, matching the layout used elsewhere on the
+/// delivery detail screen. Copyable rows show a copy icon and copy on
+/// long-press.
+class _InfoRow extends StatelessWidget {
+  final String label;
+  final String value;
+  final bool copyable;
+
+  const _InfoRow({
+    required this.label,
+    required this.value,
+    this.copyable = false,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
+    final l10n = AppLocalizations.of(context)!;
+
+    final valueWidget = Text(
+      value,
+      style: theme.textTheme.bodyMedium?.copyWith(
+        fontWeight: FontWeight.w500,
+        color: cs.onSurface,
+      ),
+    );
+
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 5),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SizedBox(
+            width: 110,
+            child: Text(
+              label,
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: cs.onSurfaceVariant,
+              ),
+            ),
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: copyable
+                ? GestureDetector(
+                    onLongPress: () {
+                      Clipboard.setData(ClipboardData(text: value));
+                      ScaffoldMessenger.of(context)
+                        ..hideCurrentSnackBar()
+                        ..showSnackBar(
+                          SnackBar(
+                            content: Text(l10n.deliveryDetailCopiedToClipboard),
+                            behavior: SnackBarBehavior.floating,
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                            margin: const EdgeInsets.all(12),
+                          ),
+                        );
+                    },
+                    child: Row(
+                      children: [
+                        Flexible(child: valueWidget),
+                        const SizedBox(width: 6),
+                        Icon(
+                          Icons.copy_rounded,
+                          size: 13,
+                          color: cs.onSurfaceVariant.withOpacity(0.5),
+                        ),
+                      ],
+                    ),
+                  )
+                : valueWidget,
+          ),
+        ],
+      ),
+    );
   }
 }

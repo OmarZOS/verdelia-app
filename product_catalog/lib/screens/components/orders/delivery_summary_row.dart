@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:verdelia_core/business/Delivery.dart';
 import 'package:verdelia_core/business/finance/OrderedItem.dart';
 import 'package:verdelia_localizations/gen_l10n/app_localizations.dart';
 
@@ -15,21 +16,22 @@ class DeliverySummaryRow extends StatelessWidget {
     final theme = Theme.of(context);
     final loc = AppLocalizations.of(context)!;
     final deliveries =
-        items.map((i) => i.delivery).whereType<OrderItemDelivery>().toList();
+        items.map((i) => i.delivery).whereType<Delivery>().toList();
     if (deliveries.isEmpty) return const SizedBox.shrink();
 
-    final statuses =
-        deliveries.map((d) => d.deliveryStatus?.toLowerCase()).toSet();
+    final statuses = deliveries
+        .map((d) => d.deliveryStatus.toString()?.toLowerCase())
+        .toSet();
 
     final String label;
     if (deliveries.length == 1) {
       final d = deliveries.first;
       final method = humanizeShippingMethod(d.deliveryShippingMethod, loc);
-      final status = deliveryStatusText(d.deliveryStatus, loc);
+      final status = deliveryStatusText(d.deliveryStatus.toString(), loc);
       label = method.isEmpty ? status : '$method · $status';
     } else if (statuses.length == 1) {
       label =
-          '${deliveries.length} × ${deliveryStatusText(deliveries.first.deliveryStatus, loc)}';
+          '${deliveries.length} × ${deliveryStatusText(deliveries.first.deliveryStatus.toString(), loc)}';
     } else {
       label = '${deliveries.length} ${loc.deliveriesTxt}';
     }

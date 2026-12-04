@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:event/delivery_change_notifier.dart';
 import 'package:verdelia_core/business/Delivery.dart';
-import 'package:provider_store/components/delivery/DeliveryCard.dart';
+import 'DeliveryCard.dart';
 import 'package:verdelia_localizations/gen_l10n/app_localizations.dart';
 
 /// DeliveryListView — displays deliveries filtered by one or more
@@ -69,7 +69,7 @@ class DeliveryListView extends StatelessWidget {
     final all = n.searchQuery.isNotEmpty ? n.searchResults : n.deliveries;
     if (statuses.isEmpty) return all;
     final wanted = statuses.toSet();
-    return all.where((d) => wanted.contains(d.delivery_status)).toList();
+    return all.where((d) => wanted.contains(d.deliveryStatus)).toList();
   }
 }
 
