@@ -1,6 +1,7 @@
 import 'package:decimal/decimal.dart';
 import 'package:event/finance_change_notifier.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:product_catalog/screens/components/orders/order_card.dart';
 import 'package:product_catalog/screens/components/orders/order_details_sheet.dart';
 import 'package:product_catalog/screens/components/orders/order_grouping.dart';
@@ -14,7 +15,9 @@ import 'package:event/order_change_notifier.dart';
 import 'package:event/user_change_notifier.dart';
 import 'package:provider/provider.dart';
 import 'package:verdelia_localizations/gen_l10n/app_localizations.dart';
-
+import 'package:event/delivery_change_notifier.dart';
+import 'package:scanner/screens/qr_scanner.dart';
+import 'package:verdelia_core/business/Delivery.dart';
 import 'components/orders/outstanding_invoice_banner.dart';
 
 class OrdersScreen extends StatefulWidget {
@@ -97,6 +100,74 @@ class _OrdersScreenState extends State<OrdersScreen> {
   List<Order> _outstanding(List<Order> all) =>
       all.where((o) => o.hasOutstandingInvoice).toList();
 
+  // ==================== DELIVERY CONFIRMATION ====================
+
+  Future<void> _openDeliveryScanner() async {
+    HapticFeedback.selectionClick();
+    final raw = await Navigator.of(context).push<String>(
+      MaterialPageRoute(
+        builder: (_) => QRScannerScreen(
+          onQRcodeScanned: (String code) => Navigator.of(context).pop(code),
+        ),
+      ),
+    );
+    if (!mounted) return;
+    if (raw == null || raw.isEmpty) return;
+    await _handleDeliveryScan(raw);
+  }
+
+  Future<void> _handleDeliveryScan(String rawPayload) async {
+    final loc = AppLocalizations.of(context)!;
+    final deliveryNotifier =
+        Provider.of<DeliveryChangeNotifier>(context, listen: false);
+
+    final deliveryId = deliveryNotifier.parseCarrierAcceptanceQr(rawPayload);
+    if (deliveryId == null) {
+      _snack(loc.carrierScanInvalidPayload);
+      return;
+    }
+
+    // Fetch the delivery by id — it may not be in the notifier's list
+    // (the recipient's `DeliveryChangeNotifier` isn't the one the
+    // carrier screen populated; it's a per-user or global instance).
+    final delivery = await deliveryNotifier.getDeliveryById(
+      deliveryId,
+      forceRefresh: true,
+    );
+    if (!mounted) return;
+    if (delivery == null) {
+      _snack(loc.carrierScanUnknownDelivery(deliveryId.toString()));
+      return;
+    }
+
+    await _confirmDeliveryReceipt(delivery);
+  }
+
+  Future<void> _confirmDeliveryReceipt(Delivery delivery) async {
+    final loc = AppLocalizations.of(context)!;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => _ConfirmDeliveryDialog(
+        delivery: delivery,
+        loc: loc,
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+
+    final deliveryNotifier =
+        Provider.of<DeliveryChangeNotifier>(context, listen: false);
+    final ok = await deliveryNotifier.deliverDelivery(
+      delivery.idDelivery,
+      proofCaptured: true,
+    );
+    if (!mounted) return;
+
+    _snack(ok ? loc.deliveryConfirmed : loc.deliveryFailed);
+    if (ok) {
+      await _refreshOrders();
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -109,6 +180,23 @@ class _OrdersScreenState extends State<OrdersScreen> {
         foregroundColor: theme.colorScheme.onSurface,
         elevation: 0,
         centerTitle: true,
+      ),
+      floatingActionButton: Consumer<OrderChangeNotifier>(
+        builder: (context, notifier, _) {
+          if (notifier.orders.isEmpty) return const SizedBox.shrink();
+          return FloatingActionButton.extended(
+            heroTag: 'orders_confirm_delivery_fab',
+            onPressed: _openDeliveryScanner,
+            icon: const Icon(Icons.qr_code_scanner_rounded, size: 20),
+            label: Text(
+              loc.confirmDeliveryScan,
+              style: const TextStyle(fontWeight: FontWeight.w700),
+              maxLines: 1,
+              softWrap: false,
+            ),
+            tooltip: loc.confirmDeliveryScan,
+          );
+        },
       ),
       body: Consumer<OrderChangeNotifier>(
         builder: (context, notifier, _) {
@@ -1051,5 +1139,180 @@ class _Badge extends StatelessWidget {
         ),
       ),
     );
+  }
+}
+
+// ============================================================================
+// CONFIRM DELIVERY DIALOG
+// ============================================================================
+
+class _ConfirmDeliveryDialog extends StatelessWidget {
+  final Delivery delivery;
+  final AppLocalizations loc;
+
+  const _ConfirmDeliveryDialog({
+    required this.delivery,
+    required this.loc,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
+
+    return AlertDialog(
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(20),
+      ),
+      title: Row(
+        children: [
+          Icon(Icons.check_circle_outline_rounded, color: cs.primary, size: 22),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              loc.confirmDeliveryDialogTitle,
+              style: theme.textTheme.titleMedium?.copyWith(
+                fontWeight: FontWeight.w800,
+              ),
+            ),
+          ),
+        ],
+      ),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            loc.confirmDeliveryDialogBody,
+            style: theme.textTheme.bodyMedium?.copyWith(
+              color: cs.onSurfaceVariant,
+            ),
+          ),
+          const SizedBox(height: 16),
+          _DeliverySummary(delivery: delivery, loc: loc),
+        ],
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(false),
+          child: Text(loc.cancel),
+        ),
+        FilledButton.icon(
+          onPressed: () => Navigator.of(context).pop(true),
+          icon: const Icon(Icons.check_rounded, size: 18),
+          label: Text(loc.confirmDeliveryDialogAction),
+        ),
+      ],
+    );
+  }
+}
+
+class _DeliverySummary extends StatelessWidget {
+  final Delivery delivery;
+  final AppLocalizations loc;
+
+  const _DeliverySummary({required this.delivery, required this.loc});
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        _row(
+          theme,
+          cs,
+          Icons.tag_rounded,
+          loc.deliveryDetailFieldDeliveryId,
+          '#${delivery.idDelivery}',
+        ),
+        if ((delivery.deliveryPackageCount ?? 0) > 0) ...[
+          const SizedBox(height: 8),
+          _row(
+            theme,
+            cs,
+            Icons.inventory_2_outlined,
+            loc.deliveryDetailFieldPackages,
+            loc.deliveryDetailPackageCount(delivery.deliveryPackageCount!),
+          ),
+        ],
+        if (delivery.deliveryTotalWeight != null) ...[
+          const SizedBox(height: 8),
+          _row(
+            theme,
+            cs,
+            Icons.scale_outlined,
+            loc.deliveryDetailFieldTotalWeight,
+            loc.deliveryDetailWeightKg(
+              delivery.deliveryTotalWeight!.toStringAsFixed(2),
+            ),
+          ),
+        ],
+        const SizedBox(height: 8),
+        _row(
+          theme,
+          cs,
+          Icons.place_outlined,
+          loc.deliveryDetailFieldAddress,
+          _destination(delivery),
+        ),
+      ],
+    );
+  }
+
+  Widget _row(
+    ThemeData theme,
+    ColorScheme cs,
+    IconData icon,
+    String label,
+    String value,
+  ) {
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Icon(icon, size: 16, color: cs.onSurfaceVariant),
+        const SizedBox(width: 8),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                label,
+                style: theme.textTheme.labelSmall?.copyWith(
+                  color: cs.onSurfaceVariant,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              Text(
+                value,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  fontWeight: FontWeight.w700,
+                  color: cs.onSurface,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  String _destination(Delivery d) {
+    final addr = d.deliveryAddress;
+    if (addr != null) {
+      final parts = [
+        addr.addressStreet,
+        addr.addressCity,
+      ].where((p) => (p ?? '').isNotEmpty).toList();
+      if (parts.isNotEmpty) return parts.join(' · ');
+      if (addr.fullAddress.isNotEmpty) return addr.fullAddress;
+    }
+    return loc.deliveryCardNoDestination;
   }
 }

@@ -8713,4 +8713,102 @@ class AppLocalizationsFr extends AppLocalizations {
     );
     return '$_temp0';
   }
+
+  @override
+  String get deliveriesPhaseToPickUp => 'À récupérer';
+
+  @override
+  String get deliveriesPhaseDone => 'Terminées';
+
+  @override
+  String get carrierDeliveriesTitle => 'Mes livraisons';
+
+  @override
+  String get carrierShowPickupQr => 'Afficher le QR de retrait';
+
+  @override
+  String carrierPackageRef(String ref) {
+    return 'Colis $ref';
+  }
+
+  @override
+  String get carrierEmptyToPickUpTitle => 'Rien à récupérer';
+
+  @override
+  String get carrierEmptyToPickUpMessage =>
+      'Vous n\'avez aucun colis en attente chez le marchand.';
+
+  @override
+  String get carrierEmptyDoneTitle => 'Aucune livraison terminée';
+
+  @override
+  String get carrierEmptyDoneMessage =>
+      'Les colis livrés, échoués ou retournés apparaîtront ici.';
+
+  @override
+  String carrierDeliveriesSubtitle(String count) {
+    return '$count colis';
+  }
+
+  @override
+  String get carrierEmptyTitle => 'Aucune livraison assignée';
+
+  @override
+  String get carrierEmptyMessage =>
+      'Les colis qui vous sont assignés apparaîtront ici.';
+
+  @override
+  String get carrierScanPickup => 'Scanner un colis';
+
+  @override
+  String get carrierScanInvalidPayload =>
+      'Ce QR n\'est pas un code d\'acceptation de livraison.';
+
+  @override
+  String carrierScanUnknownDelivery(String id) {
+    return 'Le colis #$id n\'est pas dans votre liste.';
+  }
+
+  @override
+  String get carrierCarryConfirmTitle => 'Prendre ce colis en charge ?';
+
+  @override
+  String get carrierCarryConfirmBody =>
+      'Vous allez prendre la garde de ce colis. Confirmez pour le marquer comme pris en charge.';
+
+  @override
+  String get carrierCarryConfirmAction => 'Prendre en charge';
+
+  @override
+  String get carrierCarrySuccess => 'Colis marqué comme pris en charge';
+
+  @override
+  String get carrierCarryFailed => 'Échec de la prise en charge du colis';
+
+  @override
+  String get confirmDeliveryScan => 'Scanner pour confirmer la livraison';
+
+  @override
+  String get confirmDeliveryDialogTitle => 'Confirmer la livraison';
+
+  @override
+  String get confirmDeliveryDialogBody =>
+      'Scanner le QR de ce colis confirme que vous l\'avez reçu. La livraison sera marquée comme livrée.';
+
+  @override
+  String get confirmDeliveryDialogAction => 'Confirmer la réception';
+
+  @override
+  String deliveryDetailFieldCarrierFallback(int id) {
+    return 'Transporteur #$id';
+  }
+
+  @override
+  String get deliveryMovementDetected => 'Mouvement détecté';
+
+  @override
+  String get deliveryNoMovement => 'Aucun mouvement';
+
+  @override
+  String get deliveryMovementTitle => 'Suivi du mouvement';
 }

@@ -508,10 +508,6 @@ class _MetaRow extends StatelessWidget {
       ));
     }
 
-    // `Delivery.deliveryTotalWeight` is `Decimal?` after the
-    // Delivery migration. `> Decimal.zero` replaces the old `> 0`
-    // comparison; `toStringAsFixed(2)` produces the same two-decimal
-    // string `double.toStringAsFixed(2)` did.
     final Decimal? weight = delivery.deliveryTotalWeight;
     if (weight != null && weight > Decimal.zero) {
       chips.add(_InfoChip(
@@ -527,11 +523,50 @@ class _MetaRow extends StatelessWidget {
       color: statusColor,
     ));
 
+    // ── Movement chip ──
+    //
+    // Mirrors the server's `in_transit_event_recorded` /
+    // `out_for_delivery_event_recorded` fallback: a delivery has
+    // "moved" when `current_address_id` is set and differs from
+    // `address_id` (the destination). The same condition gates the
+    // `shipped → in_transit` and `in_transit → out_for_delivery`
+    // transitions — showing it here tells the operator which
+    // deliveries can actually advance.
+    //
+    // Both states are shown (not just "movement detected" when
+    // true) because "no movement" is meaningful for a `shipped`
+    // row: it's the reason the next transition will be denied.
+    final movement = _movementState(delivery);
+    chips.add(_InfoChip(
+      icon: movement.moved
+          ? Icons.trending_up_rounded
+          : Icons.trending_flat_rounded,
+      label: movement.moved
+          ? l10n.deliveryMovementDetected
+          : l10n.deliveryNoMovement,
+      color: movement.moved ? const Color(0xFF10B981) : cs.onSurfaceVariant,
+    ));
+
     return Wrap(
       spacing: 6,
       runSpacing: 6,
       children: chips,
     );
+  }
+
+  _MovementState _movementState(Delivery d) {
+    final current = d.currentAddressId ?? 0;
+    final destination = d.addressId ?? 0;
+    // No tracking started yet → not moving.
+    if (current <= 0) return const _MovementState(moved: false);
+    // Current == destination → the goods are at their destination,
+    // not in motion. (This is the state `deliver` needs, not the
+    // state `in_transit` needs.)
+    if (current == destination) return const _MovementState(moved: false);
+    // Current != destination, current > 0 → the goods have moved
+    // off the destination. This is the state the policy treats as
+    // "in motion."
+    return const _MovementState(moved: true);
   }
 
   String _shippingLabel(AppLocalizations l10n) {
@@ -555,6 +590,11 @@ class _MetaRow extends StatelessWidget {
         return l10n.shippingMethodStandard;
     }
   }
+}
+
+class _MovementState {
+  final bool moved;
+  const _MovementState({required this.moved});
 }
 
 class _InfoChip extends StatelessWidget {

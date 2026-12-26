@@ -8541,4 +8541,100 @@ class AppLocalizationsAr extends AppLocalizations {
     );
     return '$_temp0';
   }
+
+  @override
+  String get deliveriesPhaseToPickUp => 'للإستلام';
+
+  @override
+  String get deliveriesPhaseDone => 'منتهية';
+
+  @override
+  String get carrierDeliveriesTitle => 'توصيلاتي';
+
+  @override
+  String get carrierShowPickupQr => 'عرض رمز QR للاستلام';
+
+  @override
+  String carrierPackageRef(String ref) {
+    return 'الطرد $ref';
+  }
+
+  @override
+  String get carrierEmptyToPickUpTitle => 'لا شيء للاستلام';
+
+  @override
+  String get carrierEmptyToPickUpMessage =>
+      'ليس لديك أي طرود بانتظار الاستلام من التاجر.';
+
+  @override
+  String get carrierEmptyDoneTitle => 'لا توجد توصيلات منتهية';
+
+  @override
+  String get carrierEmptyDoneMessage =>
+      'ستظهر هنا الطرود التي تم توصيلها أو فشل توصيلها أو إرجاعها.';
+
+  @override
+  String carrierDeliveriesSubtitle(String count) {
+    return '$count طرد';
+  }
+
+  @override
+  String get carrierEmptyTitle => 'لا توجد توصيلات مسندة';
+
+  @override
+  String get carrierEmptyMessage => 'ستظهر هنا الطرود المسندة إليك.';
+
+  @override
+  String get carrierScanPickup => 'مسح طرد';
+
+  @override
+  String get carrierScanInvalidPayload => 'رمز QR هذا ليس رمز قبول توصيل.';
+
+  @override
+  String carrierScanUnknownDelivery(String id) {
+    return 'الطرد #$id غير موجود في قائمتك.';
+  }
+
+  @override
+  String get carrierCarryConfirmTitle => 'هل تريد استلام هذا الطرد؟';
+
+  @override
+  String get carrierCarryConfirmBody =>
+      'ستتولى عهدة هذا الطرد. أكّد لتعليمه كمستلَم.';
+
+  @override
+  String get carrierCarryConfirmAction => 'استلام';
+
+  @override
+  String get carrierCarrySuccess => 'تم تعليم الطرد كمستلَم';
+
+  @override
+  String get carrierCarryFailed => 'فشل استلام الطرد';
+
+  @override
+  String get confirmDeliveryScan => 'امسح لتأكيد التوصيل';
+
+  @override
+  String get confirmDeliveryDialogTitle => 'تأكيد التوصيل';
+
+  @override
+  String get confirmDeliveryDialogBody =>
+      'مسح رمز QR لهذا الطرد يؤكد أنك استلمته. ستُعلَّم التوصيلة كمُسلَّمة.';
+
+  @override
+  String get confirmDeliveryDialogAction => 'تأكيد الاستلام';
+
+  @override
+  String deliveryDetailFieldCarrierFallback(int id) {
+    return 'الناقل #$id';
+  }
+
+  @override
+  String get deliveryMovementDetected => 'تم رصد حركة';
+
+  @override
+  String get deliveryNoMovement => 'لا حركة';
+
+  @override
+  String get deliveryMovementTitle => 'تتبع الحركة';
 }

@@ -8576,4 +8576,102 @@ class AppLocalizationsEn extends AppLocalizations {
     );
     return '$_temp0';
   }
+
+  @override
+  String get deliveriesPhaseToPickUp => 'To pick up';
+
+  @override
+  String get deliveriesPhaseDone => 'Done';
+
+  @override
+  String get carrierDeliveriesTitle => 'My deliveries';
+
+  @override
+  String get carrierShowPickupQr => 'Show pickup QR';
+
+  @override
+  String carrierPackageRef(String ref) {
+    return 'Package $ref';
+  }
+
+  @override
+  String get carrierEmptyToPickUpTitle => 'Nothing to pick up';
+
+  @override
+  String get carrierEmptyToPickUpMessage =>
+      'You have no packages waiting at the merchant.';
+
+  @override
+  String get carrierEmptyDoneTitle => 'No completed deliveries';
+
+  @override
+  String get carrierEmptyDoneMessage =>
+      'Delivered, failed, or returned packages will appear here.';
+
+  @override
+  String carrierDeliveriesSubtitle(String count) {
+    return '$count packages';
+  }
+
+  @override
+  String get carrierEmptyTitle => 'No deliveries assigned';
+
+  @override
+  String get carrierEmptyMessage =>
+      'Packages assigned to you will appear here.';
+
+  @override
+  String get carrierScanPickup => 'Scan a package';
+
+  @override
+  String get carrierScanInvalidPayload =>
+      'That QR isn\'t a delivery acceptance code.';
+
+  @override
+  String carrierScanUnknownDelivery(String id) {
+    return 'Package #$id is not in your list.';
+  }
+
+  @override
+  String get carrierCarryConfirmTitle => 'Carry this package?';
+
+  @override
+  String get carrierCarryConfirmBody =>
+      'You\'ll take custody of this package. Confirm to mark it as carried.';
+
+  @override
+  String get carrierCarryConfirmAction => 'Carry it';
+
+  @override
+  String get carrierCarrySuccess => 'Package marked as carried';
+
+  @override
+  String get carrierCarryFailed => 'Failed to mark the package as carried';
+
+  @override
+  String get confirmDeliveryScan => 'Scan to confirm delivery';
+
+  @override
+  String get confirmDeliveryDialogTitle => 'Confirm delivery';
+
+  @override
+  String get confirmDeliveryDialogBody =>
+      'Scanning this package\'s QR confirms you\'ve received it. The delivery will be marked as delivered.';
+
+  @override
+  String get confirmDeliveryDialogAction => 'Confirm receipt';
+
+  @override
+  String deliveryDetailFieldCarrierFallback(int id) {
+    return 'Carrier #$id';
+  }
+
+  @override
+  String get deliveryMovementDetected => 'Movement detected';
+
+  @override
+  String get deliveryNoMovement => 'No movement';
+
+  @override
+  String get deliveryMovementTitle => 'Tracking movement';
 }

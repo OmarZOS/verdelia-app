@@ -1,11 +1,11 @@
 import 'package:event/components/supplier/supplier_cache.dart';
 import 'package:event/components/supplier/supplier_crud.dart';
 import 'package:event/components/supplier/supplier_filter.dart';
-import 'package:event/components/supplier/supplier_location.dart';
 import 'package:event/components/supplier/supplier_organisation.dart';
 import 'package:event/components/supplier/supplier_persistence.dart';
 import 'package:event/components/supplier/supplier_search.dart';
 import 'package:event/components/supplier/supplier_state.dart';
+import 'package:event/user_change_notifier.dart';
 import 'package:flutter/material.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:locator/locator.dart';
@@ -35,20 +35,28 @@ class SupplierChangeNotifier extends ChangeNotifier {
   final SupplierService _service = AppLocator.get<SupplierService>();
   final StorageService _storage = AppLocator.get<StorageService>();
 
+  // Position lives on the user notifier — see `AppUserNotifier`.
+  // The supplier notifier only proxies its `currentLocation` getter
+  // and `getCurrentLocation()` method to keep existing call sites
+  // working. New code can call `AppUserNotifier.refreshCurrentPosition()`
+  // directly.
+  final AppUserNotifier _userNotifier;
+
   // Components (initialized in constructor)
   late final SupplierCache _cache;
   late final SupplierState _state;
   late final SupplierPersistence _persistence;
   late final SupplierCrud _crud;
   late final SupplierSearch _search;
-  late final SupplierLocation _location;
   late final SupplierOrganisation _organisation;
 
   // Track pending individual fetches
   final Map<int, Future<Supplier?>> _pendingFetches = {};
   Future<List<SupplierCategory>>? _pendingCategoryFetch;
 
-  SupplierChangeNotifier() {
+  SupplierChangeNotifier({
+    AppUserNotifier? userNotifier,
+  }) : _userNotifier = userNotifier ?? AppLocator.get<AppUserNotifier>() {
     _initComponents();
     _loadPersistedData();
   }
@@ -68,10 +76,6 @@ class SupplierChangeNotifier extends ChangeNotifier {
       service: _service,
       storage: _storage,
       cache: _cache,
-      state: _state,
-    );
-    _location = SupplierLocation(
-      storage: _storage,
       state: _state,
     );
     _organisation = SupplierOrganisation(
@@ -95,7 +99,17 @@ class SupplierChangeNotifier extends ChangeNotifier {
       _state.categoryHierarchy;
   List<Supplier> get filteredSuppliers => _state.filteredSuppliers;
   List<Organisation> get organisations => _state.organisations.values.toList();
-  Position? get currentLocation => _state.currentLocation;
+
+  /// Last known GPS position of the current user.
+  ///
+  /// Proxied to [AppUserNotifier.currentPosition]. Kept on this
+  /// notifier so existing supplier-side call sites keep working; the
+  /// user notifier is the source of truth.
+  Position? get currentLocation => _userNotifier.currentPosition;
+
+  /// True while a geolocator fix is being awaited.
+  bool get isFetchingLocation => _userNotifier.isFetchingPosition;
+
   SupplierFilter get filter => _state.filter;
   bool get isLoading => _state.isLoading;
   bool get hasMoreSuppliers => _state.hasMoreSuppliers;
@@ -497,11 +511,21 @@ class SupplierChangeNotifier extends ChangeNotifier {
 
   // ============ LOCATION OPERATIONS ============
 
-  Future<Position?> getCurrentLocation() =>
-      _location.getCurrentLocation().then((pos) {
-        notifyListeners();
-        return pos;
-      });
+  /// Fetch the user's current GPS position and return it.
+  ///
+  /// Delegates to [AppUserNotifier.refreshCurrentPosition] — the
+  /// position lives on the user notifier now. Kept here so existing
+  /// call sites (`supplierNotifier.getCurrentLocation()`) don't have
+  /// to change.
+  Future<Position?> getCurrentLocation() async {
+    final pos = await _userNotifier.refreshCurrentPosition();
+    // Always notify — matches the old contract where a null fix
+    // still triggered a rebuild. Screens that gate on
+    // "currentLocation == null → show enable-location prompt"
+    // rely on this.
+    notifyListeners();
+    return pos;
+  }
 
   // ============ ORGANISATION OPERATIONS ============
 

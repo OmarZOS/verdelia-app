@@ -169,6 +169,16 @@ class _SuppliersMapScreenState extends State<SuppliersMapScreen> {
     Navigator.pushNamed(context, AppRoutes.storeManage);
   }
 
+  void _navigateToCarrierDeliveries() {
+    final appUser = context.read<AppUserNotifier>().appUser;
+    final carrierId = appUser?.idAppUser ?? 0;
+
+    Navigator.of(context).pushNamed(
+      AppRoutes.carrierDeliveries,
+      arguments: {'carrierId': carrierId},
+    );
+  }
+
   // ============================================================
   // ✅ FIX: Navigate to Provider Create
   // ============================================================
@@ -209,6 +219,13 @@ class _SuppliersMapScreenState extends State<SuppliersMapScreen> {
             label: AppLocalizations.of(context)?.manageSuppliers,
             backgroundColor: Theme.of(context).colorScheme.primary,
             onTap: _navigateToStoreManage,
+          ),
+          SpeedDialButton(
+            icon: FaIcon(FontAwesomeIcons.truckFast,
+                color: Theme.of(context).colorScheme.onPrimary),
+            label: AppLocalizations.of(context)?.carrierDeliveriesTitle,
+            backgroundColor: Theme.of(context).colorScheme.primary,
+            onTap: _navigateToCarrierDeliveries,
           ),
         ],
       ),

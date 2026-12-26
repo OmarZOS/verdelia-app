@@ -3345,8 +3345,54 @@
   "deliveryTransitionReqCarrier": "Carrier assigned",
   "deliveryTransitionReqCarrierDesc": "A carrier must accept this delivery before it can ship.",
 
-  "deliveryDetailFieldInvoiceOverdue": "{days, plural, =1{Overdue 1 day} other{Overdue {days} days}}"
-  
+  "deliveryDetailFieldInvoiceOverdue": "{days, plural, =1{Overdue 1 day} other{Overdue {days} days}}",
+
+  "deliveriesPhaseToPickUp": "To pick up",
+  "deliveriesPhaseDone": "Done",
+
+  "carrierDeliveriesTitle": "My deliveries",
+  "carrierShowPickupQr": "Show pickup QR",
+  "carrierPackageRef": "Package {ref}",
+  "@carrierPackageRef": {
+    "placeholders": { "ref": { "type": "String" } }
+  },
+
+  "carrierEmptyToPickUpTitle": "Nothing to pick up",
+  "carrierEmptyToPickUpMessage": "You have no packages waiting at the merchant.",
+  "carrierEmptyDoneTitle": "No completed deliveries",
+  "carrierEmptyDoneMessage": "Delivered, failed, or returned packages will appear here.",
+
+  "carrierDeliveriesSubtitle": "{count} packages",
+  "@carrierDeliveriesSubtitle": {
+    "placeholders": { "count": { "type": "String" } }
+  },
+  "carrierEmptyTitle": "No deliveries assigned",
+  "carrierEmptyMessage": "Packages assigned to you will appear here.",
+  "carrierScanPickup": "Scan a package",
+  "carrierScanInvalidPayload": "That QR isn't a delivery acceptance code.",
+  "carrierScanUnknownDelivery": "Package #{id} is not in your list.",
+  "@carrierScanUnknownDelivery": {
+    "placeholders": { "id": { "type": "String" } }
+  },
+  "carrierCarryConfirmTitle": "Carry this package?",
+  "carrierCarryConfirmBody": "You'll take custody of this package. Confirm to mark it as carried.",
+  "carrierCarryConfirmAction": "Carry it",
+  "carrierCarrySuccess": "Package marked as carried",
+  "carrierCarryFailed": "Failed to mark the package as carried",
+
+  "confirmDeliveryScan": "Scan to confirm delivery",
+  "confirmDeliveryDialogTitle": "Confirm delivery",
+  "confirmDeliveryDialogBody": "Scanning this package's QR confirms you've received it. The delivery will be marked as delivered.",
+  "confirmDeliveryDialogAction": "Confirm receipt",
+
+  "deliveryDetailFieldCarrierFallback": "Carrier #{id}",
+  "@deliveryDetailFieldCarrierFallback": {
+    "placeholders": { "id": { "type": "int" } }
+  },
+
+  "deliveryMovementDetected": "Movement detected",
+  "deliveryNoMovement": "No movement",
+  "deliveryMovementTitle": "Tracking movement"
   
   
   

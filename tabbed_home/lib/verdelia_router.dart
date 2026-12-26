@@ -1,6 +1,7 @@
 import 'package:app_constants/app_routes.dart';
 import 'package:flutter/material.dart';
 import 'package:provider_geo/screens/map_picker_screen.dart';
+import 'package:tabbed_home/screens/components/profile/profile_models.dart';
 import 'package:tabbed_home/screens/plans_screen.dart';
 import 'package:tabbed_home/screens/profile_screen.dart';
 import 'package:tabbed_home/screens/subscription_management_screen.dart';
@@ -30,6 +31,7 @@ import 'package:product_catalog/screens/orders_screen.dart';
 import 'package:product_catalog/screens/product_catalog_screen.dart';
 import 'package:product_catalog/screens/product_form_screen.dart';
 import 'package:product_catalog/screens/product_screen.dart';
+import 'package:provider_store/screens/carrier_deliveries_screen.dart';
 import 'package:provider/provider.dart';
 
 class AppRouter {
@@ -61,6 +63,14 @@ class AppRouter {
                   isAuthenticated,
                   const ProductFormScreen(),
                   const ProductCatalogScreen(),
+                );
+
+              case AppRoutes.carrierDeliveries:
+                final carrierId = args?['carrierId'] as int? ?? 0;
+                return _buildGuardedRoute(
+                  isAuthenticated,
+                  CarrierDeliveriesScreen(carrierId: carrierId),
+                  const LoginScreen(),
                 );
 
               case AppRoutes.profile:

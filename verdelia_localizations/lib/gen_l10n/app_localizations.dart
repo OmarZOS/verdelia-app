@@ -15983,6 +15983,174 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'{days, plural, =1{Overdue 1 day} other{Overdue {days} days}}'**
   String deliveryDetailFieldInvoiceOverdue(num days);
+
+  /// No description provided for @deliveriesPhaseToPickUp.
+  ///
+  /// In en, this message translates to:
+  /// **'To pick up'**
+  String get deliveriesPhaseToPickUp;
+
+  /// No description provided for @deliveriesPhaseDone.
+  ///
+  /// In en, this message translates to:
+  /// **'Done'**
+  String get deliveriesPhaseDone;
+
+  /// No description provided for @carrierDeliveriesTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'My deliveries'**
+  String get carrierDeliveriesTitle;
+
+  /// No description provided for @carrierShowPickupQr.
+  ///
+  /// In en, this message translates to:
+  /// **'Show pickup QR'**
+  String get carrierShowPickupQr;
+
+  /// No description provided for @carrierPackageRef.
+  ///
+  /// In en, this message translates to:
+  /// **'Package {ref}'**
+  String carrierPackageRef(String ref);
+
+  /// No description provided for @carrierEmptyToPickUpTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Nothing to pick up'**
+  String get carrierEmptyToPickUpTitle;
+
+  /// No description provided for @carrierEmptyToPickUpMessage.
+  ///
+  /// In en, this message translates to:
+  /// **'You have no packages waiting at the merchant.'**
+  String get carrierEmptyToPickUpMessage;
+
+  /// No description provided for @carrierEmptyDoneTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'No completed deliveries'**
+  String get carrierEmptyDoneTitle;
+
+  /// No description provided for @carrierEmptyDoneMessage.
+  ///
+  /// In en, this message translates to:
+  /// **'Delivered, failed, or returned packages will appear here.'**
+  String get carrierEmptyDoneMessage;
+
+  /// No description provided for @carrierDeliveriesSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'{count} packages'**
+  String carrierDeliveriesSubtitle(String count);
+
+  /// No description provided for @carrierEmptyTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'No deliveries assigned'**
+  String get carrierEmptyTitle;
+
+  /// No description provided for @carrierEmptyMessage.
+  ///
+  /// In en, this message translates to:
+  /// **'Packages assigned to you will appear here.'**
+  String get carrierEmptyMessage;
+
+  /// No description provided for @carrierScanPickup.
+  ///
+  /// In en, this message translates to:
+  /// **'Scan a package'**
+  String get carrierScanPickup;
+
+  /// No description provided for @carrierScanInvalidPayload.
+  ///
+  /// In en, this message translates to:
+  /// **'That QR isn\'t a delivery acceptance code.'**
+  String get carrierScanInvalidPayload;
+
+  /// No description provided for @carrierScanUnknownDelivery.
+  ///
+  /// In en, this message translates to:
+  /// **'Package #{id} is not in your list.'**
+  String carrierScanUnknownDelivery(String id);
+
+  /// No description provided for @carrierCarryConfirmTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Carry this package?'**
+  String get carrierCarryConfirmTitle;
+
+  /// No description provided for @carrierCarryConfirmBody.
+  ///
+  /// In en, this message translates to:
+  /// **'You\'ll take custody of this package. Confirm to mark it as carried.'**
+  String get carrierCarryConfirmBody;
+
+  /// No description provided for @carrierCarryConfirmAction.
+  ///
+  /// In en, this message translates to:
+  /// **'Carry it'**
+  String get carrierCarryConfirmAction;
+
+  /// No description provided for @carrierCarrySuccess.
+  ///
+  /// In en, this message translates to:
+  /// **'Package marked as carried'**
+  String get carrierCarrySuccess;
+
+  /// No description provided for @carrierCarryFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Failed to mark the package as carried'**
+  String get carrierCarryFailed;
+
+  /// No description provided for @confirmDeliveryScan.
+  ///
+  /// In en, this message translates to:
+  /// **'Scan to confirm delivery'**
+  String get confirmDeliveryScan;
+
+  /// No description provided for @confirmDeliveryDialogTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Confirm delivery'**
+  String get confirmDeliveryDialogTitle;
+
+  /// No description provided for @confirmDeliveryDialogBody.
+  ///
+  /// In en, this message translates to:
+  /// **'Scanning this package\'s QR confirms you\'ve received it. The delivery will be marked as delivered.'**
+  String get confirmDeliveryDialogBody;
+
+  /// No description provided for @confirmDeliveryDialogAction.
+  ///
+  /// In en, this message translates to:
+  /// **'Confirm receipt'**
+  String get confirmDeliveryDialogAction;
+
+  /// No description provided for @deliveryDetailFieldCarrierFallback.
+  ///
+  /// In en, this message translates to:
+  /// **'Carrier #{id}'**
+  String deliveryDetailFieldCarrierFallback(int id);
+
+  /// No description provided for @deliveryMovementDetected.
+  ///
+  /// In en, this message translates to:
+  /// **'Movement detected'**
+  String get deliveryMovementDetected;
+
+  /// No description provided for @deliveryNoMovement.
+  ///
+  /// In en, this message translates to:
+  /// **'No movement'**
+  String get deliveryNoMovement;
+
+  /// No description provided for @deliveryMovementTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Tracking movement'**
+  String get deliveryMovementTitle;
 }
 
 class _AppLocalizationsDelegate

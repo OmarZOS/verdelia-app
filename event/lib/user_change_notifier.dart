@@ -10,6 +10,7 @@ import 'package:event/components/user/auth_state.dart';
 import 'package:event/components/user/auth_token.dart';
 import 'package:event/components/user/auth_user.dart';
 import 'package:flutter/material.dart';
+import 'package:geolocator/geolocator.dart';
 import 'package:verdelia_core/app/AppUser.dart';
 import 'package:verdelia_core/app/Services/AuthService.dart';
 import 'package:verdelia_core/app/Services/UserService.dart';
@@ -39,6 +40,13 @@ class AppUserNotifier extends ChangeNotifier {
   bool _isFetchingPlans = false;
   bool _isFetchingSubscription = false;
   bool _isSubscriptionActive = false;
+
+  // Position — the user's last known GPS fix. Lives on the user
+  // notifier because it's a fact about the *user*, not about any of
+  // their suppliers or orders. Screens that need proximity (supplier
+  // distance sort, geo search, delivery scan) read it from here.
+  Position? _currentPosition;
+  bool _isFetchingPosition = false;
 
   AppUserNotifier() {
     _initComponents();
@@ -118,6 +126,13 @@ class AppUserNotifier extends ChangeNotifier {
   bool get hasPendingSubscriptionFetch =>
       _state.appUser?.hasSubscription == true && _subscription == null;
 
+  /// Last known GPS position. Null until [refreshCurrentPosition]
+  /// has succeeded (or no fix is available yet).
+  Position? get currentPosition => _currentPosition;
+
+  /// True while a geolocator fix is being awaited.
+  bool get isFetchingPosition => _isFetchingPosition;
+
   // ============ FORCED SIGN-OUT ============
 
   Future<void> _forceSignOut({
@@ -134,6 +149,7 @@ class AppUserNotifier extends ChangeNotifier {
 
     _state.reset();
     _resetSubscriptionState();
+    _resetPosition();
 
     _response.storeFailure(
       callerKey,
@@ -149,6 +165,11 @@ class AppUserNotifier extends ChangeNotifier {
   void _resetSubscriptionState() {
     _subscription = null;
     _isSubscriptionActive = false;
+  }
+
+  void _resetPosition() {
+    _currentPosition = null;
+    _isFetchingPosition = false;
   }
 
   Future<List<Plan>> ensurePlansLoaded({
@@ -385,6 +406,7 @@ class AppUserNotifier extends ChangeNotifier {
 
       _state.reset();
       _resetSubscriptionState();
+      _resetPosition();
       _notify();
     }
   }
@@ -399,6 +421,82 @@ class AppUserNotifier extends ChangeNotifier {
       await fetchSubscriptionStatus(userId.toString());
     } catch (_) {
       // Swallowed — status is advisory at this point.
+    }
+  }
+
+  // ============ POSITION ============
+
+  /// Fetch the user's current GPS position and store it on the
+  /// notifier. Returns null when location is disabled, permission is
+  /// denied, or the fix fails — callers branch on null.
+  ///
+  /// Prompts for permission only when the OS still allows it
+  /// (`LocationPermission.denied`). A `deniedForever` result is
+  /// returned as null without re-prompting — the caller should send
+  /// the user to settings.
+  ///
+  /// Concurrent calls collapse onto the existing in-flight fetch —
+  /// a screen calling this from a lifecycle method won't spam GPS.
+  Future<Position?> refreshCurrentPosition({
+    LocationAccuracy accuracy = LocationAccuracy.medium,
+    Duration? timeLimit,
+    String? callerKey,
+  }) async {
+    final key = callerKey ?? _response.generateKey('refreshPosition');
+
+    if (_isFetchingPosition) return _currentPosition;
+
+    try {
+      _isFetchingPosition = true;
+      _notify();
+
+      final serviceEnabled = await Geolocator.isLocationServiceEnabled();
+      if (!serviceEnabled) {
+        _response.storeFailure(
+          key,
+          'Location services disabled',
+          statusCode: 503,
+          errorCode: 'LOCATION_DISABLED',
+        );
+        return null;
+      }
+
+      var permission = await Geolocator.checkPermission();
+      if (permission == LocationPermission.denied) {
+        permission = await Geolocator.requestPermission();
+      }
+      if (permission == LocationPermission.denied ||
+          permission == LocationPermission.deniedForever) {
+        _response.storeFailure(
+          key,
+          'Location permission denied',
+          statusCode: 403,
+          errorCode: 'LOCATION_PERMISSION_DENIED',
+        );
+        return null;
+      }
+
+      final fix = await Geolocator.getCurrentPosition(
+        locationSettings: LocationSettings(
+          accuracy: accuracy,
+          timeLimit: timeLimit,
+        ),
+      );
+
+      _currentPosition = fix;
+      _response.storeSuccess(key, fix, statusCode: 200);
+      return fix;
+    } catch (e) {
+      _response.storeFailure(
+        key,
+        e.toString(),
+        errorCode: 'LOCATION_FETCH_ERROR',
+        message: 'Failed to get current location',
+      );
+      return null;
+    } finally {
+      _isFetchingPosition = false;
+      _notify();
     }
   }
 
@@ -569,6 +667,7 @@ class AppUserNotifier extends ChangeNotifier {
         // Reset subscription state on new login — the previous user's
         // subscription isn't relevant.
         _resetSubscriptionState();
+        _resetPosition();
 
         _state.setLoading(false);
         _notify();
@@ -647,6 +746,7 @@ class AppUserNotifier extends ChangeNotifier {
       debugPrint('✅ Google sign-in successful');
 
       _resetSubscriptionState();
+      _resetPosition();
 
       _state.setLoading(false);
       _notify();
@@ -666,6 +766,7 @@ class AppUserNotifier extends ChangeNotifier {
       _state.setLoading(false);
       _state.reset();
       _resetSubscriptionState();
+      _resetPosition();
       await _persistence.clear();
       _notify();
       rethrow;
@@ -740,6 +841,7 @@ class AppUserNotifier extends ChangeNotifier {
         }
 
         _resetSubscriptionState();
+        _resetPosition();
 
         _response.storeSuccess(
           key,
@@ -790,6 +892,7 @@ class AppUserNotifier extends ChangeNotifier {
     await _persistence.clear();
 
     _resetSubscriptionState();
+    _resetPosition();
 
     _response.storeSuccess(
       key,
@@ -810,6 +913,7 @@ class AppUserNotifier extends ChangeNotifier {
       await _persistence.clear();
       _state.reset();
       _resetSubscriptionState();
+      _resetPosition();
 
       _response.storeSuccess(
         key,
@@ -1376,6 +1480,7 @@ class AppUserNotifier extends ChangeNotifier {
     _planCache.clear();
     _plans = const [];
     _resetSubscriptionState();
+    _resetPosition();
     _notify();
   }
 }

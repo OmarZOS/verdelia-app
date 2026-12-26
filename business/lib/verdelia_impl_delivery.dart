@@ -56,6 +56,7 @@ class DeliveryServiceImpl extends DeliveryService {
     int providerId = 0,
     int orderId = 0,
     int brokerId = 0,
+    int carrierId = 0, // ← new
     String? callerKey,
   }) async {
     final key = callerKey ??
@@ -72,6 +73,10 @@ class DeliveryServiceImpl extends DeliveryService {
         queryParams['source_id'] = orderId.toString();
       }
       if (brokerId > 0) queryParams['broker_id'] = brokerId.toString();
+      if (carrierId > 0) {
+        queryParams['carrier_id'] =
+            carrierId.toString(); // was: 'carrying_user_id'
+      }
 
       final queryString = Uri(queryParameters: queryParams).query;
       final url = '${AppConstants.apiBaseUrl}'
@@ -102,6 +107,43 @@ class DeliveryServiceImpl extends DeliveryService {
       _storeFailure(key, e.toString(),
           errorCode: e is VerdeliaException ? e.message : 'ERROR');
       return [];
+    }
+  }
+
+  @override
+  Future<Delivery?> assignCarrier(
+    int deliveryId, {
+    required int? carrierId,
+    String? callerKey,
+  }) async {
+    final key =
+        callerKey ?? _getCallerKey('assignCarrier', id: deliveryId.toString());
+    try {
+      final url = '${AppConstants.apiBaseUrl}'
+          '${AppConstants.updateDeliveryEndpoint}'
+          '/$deliveryId/carrier';
+      _log('Assigning carrier for $deliveryId → $carrierId');
+
+      final result = await _storageService.insert(
+        url,
+        {'carrier_id': carrierId},
+        callerKey: key,
+      );
+
+      if (result == null) {
+        _log('Assign carrier returned null for $deliveryId');
+        _storeFailure(key, null, code: 500, errorCode: 'ASSIGN_FAILED');
+        return null;
+      }
+
+      final delivery = Delivery.fromJson(result as Map<String, dynamic>);
+      _storeSuccess(key, delivery);
+      return delivery;
+    } catch (e) {
+      _log('Error assigning carrier $deliveryId: $e');
+      _storeFailure(key, e.toString(),
+          errorCode: e is VerdeliaException ? e.message : 'ERROR');
+      return null;
     }
   }
 

@@ -5,27 +5,28 @@ import 'package:event/delivery_change_notifier.dart';
 import 'package:event/product_change_notifier.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:provider/provider.dart';
 import 'package:provider_store/components/delivery/DeliveryCard.dart';
+import 'package:provider_store/components/delivery/DeliveryDetailsBlocks.dart';
+import 'package:provider_store/components/delivery/DeliveryDetailsPackageInput.dart';
+import 'package:verdelia_core/business/Delivery.dart';
 import 'package:verdelia_core/business/DeliveryBroker.dart';
+import 'package:verdelia_core/business/Product.dart';
 import 'package:verdelia_core/business/delivery_provider.dart';
 import 'package:verdelia_core/business/finance/FinancialDocument.dart';
 import 'package:verdelia_core/business/finance/OrderedItem.dart';
-import 'DeliveryTransitionSheet.dart';
-import 'package:verdelia_core/business/Delivery.dart';
-import 'package:verdelia_core/business/Product.dart';
 import 'package:verdelia_localizations/gen_l10n/app_localizations.dart';
-import 'package:provider/provider.dart';
 
-/// Edit-only sheet for a delivery's metadata: packages, shipping
-/// method, broker, goods description, and the products attached to
-/// this delivery. Commits through [onCommit].
+import 'DeliveryTransitionSheet.dart';
+
+/// Edit sheet for a delivery's metadata.
 ///
-/// Does not advance the delivery's status. Transitions are handled
-/// by `DeliveryTransitionSheet`.
+/// Edits packages, shipping method, broker, fee, goods description and
+/// attached products. Does not advance status — that's
+/// [DeliveryTransitionSheet].
 ///
-/// Read-only context blocks (invoice and its ordered items) are shown
-/// at the top — they belong to the invoice workflow, not the delivery
-/// metadata the sheet edits.
+/// Read-only context (invoice, items, provider, broker) is shown above
+/// the editable fields.
 class DeliveryDetailsSheet extends StatefulWidget {
   final DeliveryChangeNotifier notifier;
   final Delivery delivery;
@@ -78,14 +79,12 @@ class DeliveryDetailsSheet extends StatefulWidget {
 
 class _DeliveryDetailsSheetState extends State<DeliveryDetailsSheet> {
   final _formKey = GlobalKey<FormState>();
-  final _packages = <_PackageInput>[];
+  final _packages = <PackageInput>[];
   final _goodsController = TextEditingController();
-  final _merchantController = TextEditingController();
   final _instructionsController = TextEditingController();
   final _hsCodeController = TextEditingController();
   final _searchController = TextEditingController();
   final _feeController = TextEditingController();
-  final _weightController = TextEditingController();
 
   final Set<int> _selected = {};
 
@@ -96,7 +95,6 @@ class _DeliveryDetailsSheetState extends State<DeliveryDetailsSheet> {
   bool _pruned = false;
 
   int? _selectedBrokerId;
-
   double? _totalWeight;
 
   static const _shippingMethods = [
@@ -118,38 +116,31 @@ class _DeliveryDetailsSheetState extends State<DeliveryDetailsSheet> {
       if (id > 0) _selected.add(id);
     }
 
-    final delivery = widget.delivery;
+    final d = widget.delivery;
+    _totalWeight = d.deliveryTotalWeight?.toDouble();
 
-    _totalWeight = delivery.deliveryTotalWeight?.toDouble();
-    _weightController.text = _totalWeight?.toString() ?? '';
-
-    final rawDimensions = delivery.deliveryCargoDimensions ?? '';
+    final rawDimensions = d.deliveryCargoDimensions ?? '';
     if (rawDimensions.trim().isNotEmpty) {
-      final segments = rawDimensions
+      for (final segment in rawDimensions
           .split(RegExp(r'\s*,\s*'))
-          .where((s) => s.trim().isNotEmpty);
-      for (final segment in segments) {
-        _packages.add(_PackageInput.fromWire(segment));
+          .where((s) => s.trim().isNotEmpty)) {
+        _packages.add(PackageInput.fromWire(segment));
       }
     }
-    if (_packages.isEmpty) {
-      _packages.add(_PackageInput());
-    }
+    if (_packages.isEmpty) _packages.add(PackageInput());
 
-    _goodsController.text = delivery.deliveryGoodsDescription ?? '';
-    _instructionsController.text = delivery.specialInstructions ?? '';
-    _hsCodeController.text = delivery.hsCode ?? '';
-    _shippingMethod = delivery.deliveryShippingMethod ?? '';
+    _goodsController.text = d.deliveryGoodsDescription ?? '';
+    _instructionsController.text = d.specialInstructions ?? '';
+    _hsCodeController.text = d.hsCode ?? '';
+    _shippingMethod = d.deliveryShippingMethod ?? '';
+    _feeController.text = d.deliveryFee?.toString() ?? '';
 
-    _feeController.text = delivery.deliveryFee?.toString() ?? '';
-
-    final rawBrokerId = delivery.deliveryBrokerId;
+    final rawBrokerId = d.deliveryBrokerId;
     _selectedBrokerId =
         (rawBrokerId == null || rawBrokerId == 0) ? null : rawBrokerId;
 
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
-      widget.notifier.fetchBrokers();
+      if (mounted) widget.notifier.fetchBrokers();
     });
   }
 
@@ -168,7 +159,6 @@ class _DeliveryDetailsSheetState extends State<DeliveryDetailsSheet> {
         .where((p) => p.product_provider_id == scope)
         .map((p) => p.id_product ?? 0)
         .toSet();
-
     _selected.removeWhere((id) => !valid.contains(id));
   }
 
@@ -185,11 +175,9 @@ class _DeliveryDetailsSheetState extends State<DeliveryDetailsSheet> {
       ..removeListener(_onSearchChanged)
       ..dispose();
     _goodsController.dispose();
-    _merchantController.dispose();
     _instructionsController.dispose();
     _hsCodeController.dispose();
     _feeController.dispose();
-    _weightController.dispose();
     super.dispose();
   }
 
@@ -201,74 +189,48 @@ class _DeliveryDetailsSheetState extends State<DeliveryDetailsSheet> {
 
   @override
   Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
     final l10n = AppLocalizations.of(context)!;
     final items = widget.delivery.orderedItems;
 
     return Container(
       height: MediaQuery.of(context).size.height * 0.92,
       decoration: BoxDecoration(
-        color: cs.surface,
+        color: Theme.of(context).colorScheme.surface,
         borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
       ),
       child: Column(
         children: [
-          _header(l10n),
+          _buildHeader(l10n),
           Expanded(
             child: SingleChildScrollView(
-              padding: const EdgeInsets.fromLTRB(20, 4, 20, 24),
+              padding: const EdgeInsets.fromLTRB(20, 8, 20, 32),
               child: Form(
                 key: _formKey,
                 child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    // ── Invoice (read-only context) ──
                     if (widget.delivery.invoice != null) ...[
-                      _section(
-                        l10n.deliveryDetails,
-                        Icons.receipt_long_outlined,
-                      ),
-                      _invoiceBlock(widget.delivery.invoice!, l10n),
-                      const SizedBox(height: 8),
+                      _sectionTitle(l10n.deliveryDetails),
+                      _buildInvoice(widget.delivery.invoice!, l10n),
                     ],
-
-                    // ── Items (read-only context) ──
                     if (items.isNotEmpty) ...[
-                      _section(
-                        l10n.deliveryDetailSectionItems,
-                        Icons.shopping_bag_outlined,
-                      ),
-                      _itemsBlock(items, l10n),
-                      const SizedBox(height: 8),
+                      _sectionTitle(l10n.deliveryDetailSectionItems),
+                      _buildItems(items, l10n),
                     ],
-
-                    if (widget.delivery.deliveryProvider != null) ...[
-                      _section(l10n.deliveryDetailSectionProvider,
-                          Icons.storefront_outlined),
-                      _providerBlock(widget.delivery.deliveryProvider!, l10n),
-                      const SizedBox(height: 8),
+                    if (widget.delivery.deliveryProvider != null ||
+                        widget.delivery.deliveryBroker != null) ...[
+                      _buildContext(l10n),
                     ],
-                    if (widget.delivery.deliveryBroker != null) ...[
-                      _section(l10n.deliveryDetailSectionBroker,
-                          Icons.handshake_outlined),
-                      _brokerBlock(widget.delivery.deliveryBroker!, l10n),
-                      const SizedBox(height: 8),
-                    ],
-
-                    _section(l10n.deliveryDetailsSectionProducts,
-                        Icons.inventory_2_outlined),
-                    _productSelection(l10n),
-                    _section(l10n.deliveryDetailsSectionPackages,
-                        Icons.inventory_outlined),
-                    _packageFields(l10n),
-                    _section(l10n.deliveryDetailsSectionShipping,
-                        Icons.local_shipping),
-                    _shippingFields(l10n),
-                    _section(l10n.deliveryDetailsSectionAdditional,
-                        Icons.note_outlined),
-                    _additionalFields(l10n),
-                    const SizedBox(height: 24),
-                    _submitButton(l10n),
+                    _sectionTitle(l10n.deliveryDetailsSectionProducts),
+                    _buildProductSelection(l10n),
+                    _sectionTitle(l10n.deliveryDetailsSectionPackages),
+                    _buildPackages(l10n),
+                    _sectionTitle(l10n.deliveryDetailsSectionShipping),
+                    _buildShipping(l10n),
+                    _sectionTitle(l10n.deliveryDetailsSectionAdditional),
+                    _buildAdditional(l10n),
+                    const SizedBox(height: 8),
+                    _buildSubmit(l10n),
                   ],
                 ),
               ),
@@ -279,10 +241,14 @@ class _DeliveryDetailsSheetState extends State<DeliveryDetailsSheet> {
     );
   }
 
-  Widget _header(AppLocalizations l10n) {
+  // ============================================================================
+  // Header / section chrome
+  // ============================================================================
+
+  Widget _buildHeader(AppLocalizations l10n) {
     final cs = Theme.of(context).colorScheme;
     return Container(
-      padding: const EdgeInsets.fromLTRB(8, 8, 8, 4),
+      padding: const EdgeInsets.fromLTRB(4, 8, 8, 4),
       decoration: BoxDecoration(
         border: Border(
           bottom: BorderSide(color: cs.outlineVariant.withOpacity(0.5)),
@@ -299,205 +265,76 @@ class _DeliveryDetailsSheetState extends State<DeliveryDetailsSheet> {
             child: Text(
               l10n.deliveryDetailsTitle,
               textAlign: TextAlign.center,
-              style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
+              style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700),
             ),
           ),
           TextButton(
             onPressed: _isLoading ? null : () => _submit(l10n),
-            child: Text(
-              l10n.commonSave,
-              style: const TextStyle(fontWeight: FontWeight.w700),
-            ),
+            child: _isLoading
+                ? const SizedBox(
+                    width: 18,
+                    height: 18,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : Text(
+                    l10n.commonSave,
+                    style: const TextStyle(fontWeight: FontWeight.w700),
+                  ),
           ),
         ],
       ),
     );
   }
 
-  Widget _section(String title, IconData icon) {
-    final cs = Theme.of(context).colorScheme;
-    return Padding(
-      padding: const EdgeInsets.only(top: 20, bottom: 12),
-      child: Row(
-        children: [
-          Container(
-            width: 28,
-            height: 28,
-            decoration: BoxDecoration(
-              color: cs.primary.withOpacity(0.12),
-              borderRadius: BorderRadius.circular(8),
-            ),
-            alignment: Alignment.center,
-            child: Icon(icon, size: 16, color: cs.primary),
-          ),
-          const SizedBox(width: 10),
-          Text(
-            title,
-            style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
-          ),
-        ],
-      ),
-    );
-  }
-
-  // ── Invoice (read-only) ──
-
-  Widget _invoiceBlock(FinancialDocument inv, AppLocalizations l10n) {
-    final cs = Theme.of(context).colorScheme;
+  Widget _sectionTitle(String title) {
     final theme = Theme.of(context);
-
-    final rows = <Widget>[];
-
-    void add(String label, String? value, {bool copyable = false}) {
-      if (value == null) return;
-      final text = value.trim();
-      if (text.isEmpty || text == 'null') return;
-      rows.add(_InfoRow(label: label, value: text, copyable: copyable));
-    }
-
-    add(
-      l10n.deliveryDetailFieldInvoiceNumber,
-      inv.documentNumber,
-      copyable: true,
+    return Padding(
+      padding: const EdgeInsets.only(top: 20, bottom: 10),
+      child: Text(
+        title,
+        style: theme.textTheme.titleSmall?.copyWith(
+          fontWeight: FontWeight.w700,
+          color: theme.colorScheme.onSurfaceVariant,
+          letterSpacing: 0.2,
+        ),
+      ),
     );
-    add(
-      l10n.deliveryDetailFieldInvoiceStatus,
-      _invoiceStatusLabel(inv, l10n),
-    );
-    add(
-      l10n.deliveryDetailFieldInvoiceIssued,
-      _fmtDate(inv.issueDate),
-    );
-    if (inv.dueDate != null) {
-      add(
-        l10n.deliveryDetailFieldInvoiceDue,
-        _fmtDate(inv.dueDate!),
-      );
-    }
-    add(
-      l10n.deliveryDetailFieldInvoiceTotal,
-      l10n.price(inv.documentAmount.toStringAsFixed(2)),
-    );
-    if (inv.totalReceived > Decimal.zero) {
-      add(
-        l10n.paid,
-        l10n.price(inv.totalReceived.toStringAsFixed(2)),
-      );
-    }
-    if (inv.outstandingBalance > Decimal.zero) {
-      add(
-        l10n.outstanding,
-        l10n.price(inv.outstandingBalance.toStringAsFixed(2)),
-      );
-    }
-    if (inv.additionalFees > Decimal.zero) {
-      add(
-        l10n.deliveryDetailFieldInvoiceAdditional,
-        l10n.price(inv.additionalFees.toStringAsFixed(2)),
-      );
-    }
+  }
 
-    if (rows.isEmpty) return const SizedBox.shrink();
-
-    final statusColor = _invoiceStatusColor(inv, cs);
-
+  Widget _card(Widget child, {EdgeInsetsGeometry? padding}) {
+    final cs = Theme.of(context).colorScheme;
     return Container(
-      padding: const EdgeInsets.all(14),
+      padding: padding ?? const EdgeInsets.all(14),
       decoration: BoxDecoration(
         color: cs.surfaceContainerHighest.withOpacity(0.35),
         borderRadius: BorderRadius.circular(14),
         border: Border.all(color: cs.outlineVariant.withOpacity(0.5)),
       ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 10,
-                  vertical: 4,
-                ),
-                decoration: BoxDecoration(
-                  color: statusColor.withOpacity(0.14),
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                child: Text(
-                  inv.displayPaymentStatus.toUpperCase(),
-                  style: theme.textTheme.labelSmall?.copyWith(
-                    fontWeight: FontWeight.w800,
-                    color: statusColor,
-                    letterSpacing: 0.4,
-                  ),
-                ),
-              ),
-              const Spacer(),
-              if (inv.isOverdue)
-                Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(
-                      Icons.warning_amber_rounded,
-                      size: 14,
-                      color: statusColor,
-                    ),
-                    const SizedBox(width: 4),
-                    Text(
-                      l10n.deliveryDetailFieldInvoiceOverdue(inv.daysOverdue),
-                      style: theme.textTheme.labelSmall?.copyWith(
-                        color: statusColor,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                  ],
-                ),
-            ],
-          ),
-          const SizedBox(height: 10),
-          ...rows,
-          if (inv.paymentPercentage > Decimal.zero &&
-              inv.paymentPercentage < Decimal.fromInt(100)) ...[
-            const SizedBox(height: 12),
-            _paymentProgress(inv, cs),
-          ],
-        ],
+      child: child,
+    );
+  }
+
+  Widget _pill(String label, Color color) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+      decoration: BoxDecoration(
+        color: color.withOpacity(0.12),
+        borderRadius: BorderRadius.circular(6),
+      ),
+      child: Text(
+        label,
+        style: TextStyle(
+          fontSize: 10,
+          fontWeight: FontWeight.w700,
+          color: color,
+        ),
       ),
     );
   }
 
-  Widget _paymentProgress(FinancialDocument inv, ColorScheme cs) {
-    final pct = inv.paymentPercentage.toDouble() / 100.0;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Row(
-          children: [
-            Expanded(
-              child: ClipRRect(
-                borderRadius: BorderRadius.circular(4),
-                child: LinearProgressIndicator(
-                  value: pct.clamp(0.0, 1.0),
-                  minHeight: 6,
-                  backgroundColor: cs.surfaceContainerHighest,
-                  valueColor: AlwaysStoppedAnimation<Color>(cs.primary),
-                ),
-              ),
-            ),
-            const SizedBox(width: 8),
-            Text(
-              '${(pct * 100).toStringAsFixed(0)}%',
-              style: TextStyle(
-                fontSize: 11,
-                fontWeight: FontWeight.w700,
-                color: cs.primary,
-                fontFeatures: const [FontFeature.tabularFigures()],
-              ),
-            ),
-          ],
-        ),
-      ],
-    );
-  }
+  // ============================================================================
+  // Invoice
+  // ============================================================================
 
   String _invoiceStatusLabel(FinancialDocument inv, AppLocalizations l10n) {
     switch (inv.paymentStatus) {
@@ -510,301 +347,101 @@ class _DeliveryDetailsSheetState extends State<DeliveryDetailsSheet> {
       case 'cancelled':
       case 'canceled':
         return l10n.invoiceStatusCancelled;
-      case 'unpaid':
       default:
         return l10n.invoiceStatusUnpaid;
     }
   }
 
   Color _invoiceStatusColor(FinancialDocument inv, ColorScheme cs) {
-    if (inv.isPaid) return Colors.green;
+    if (inv.isPaid) return Colors.green.shade600;
     if (inv.isOverdue) return cs.error;
-    if (inv.isPartiallyPaid) return Colors.orange;
+    if (inv.isPartiallyPaid) return Colors.orange.shade700;
     if (inv.isCanceled) return cs.onSurfaceVariant;
-    return Colors.blue;
+    return Colors.blue.shade600;
+  }
+
+  Widget _buildInvoice(FinancialDocument inv, AppLocalizations l10n) {
+    final cs = Theme.of(context).colorScheme;
+    final color = _invoiceStatusColor(inv, cs);
+
+    final rows = <(String, String)>[
+      (l10n.deliveryDetailFieldInvoiceNumber, inv.documentNumber),
+      (l10n.deliveryDetailFieldInvoiceStatus, _invoiceStatusLabel(inv, l10n)),
+      (l10n.deliveryDetailFieldInvoiceIssued, _fmtDate(inv.issueDate)),
+      if (inv.dueDate != null)
+        (l10n.deliveryDetailFieldInvoiceDue, _fmtDate(inv.dueDate!)),
+      (
+        l10n.deliveryDetailFieldInvoiceTotal,
+        l10n.price(inv.documentAmount.toStringAsFixed(2)),
+      ),
+      if (inv.totalReceived > Decimal.zero)
+        (l10n.paid, l10n.price(inv.totalReceived.toStringAsFixed(2))),
+      if (inv.outstandingBalance > Decimal.zero)
+        (
+          l10n.outstanding,
+          l10n.price(inv.outstandingBalance.toStringAsFixed(2)),
+        ),
+      if (inv.additionalFees > Decimal.zero)
+        (
+          l10n.deliveryDetailFieldInvoiceAdditional,
+          l10n.price(inv.additionalFees.toStringAsFixed(2)),
+        ),
+    ];
+
+    return _card(
+      Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              _pill(_invoiceStatusLabel(inv, l10n).toUpperCase(), color),
+              const Spacer(),
+              if (inv.isOverdue)
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(Icons.warning_amber_rounded, size: 14, color: color),
+                    const SizedBox(width: 4),
+                    Text(
+                      l10n.deliveryDetailFieldInvoiceOverdue(inv.daysOverdue),
+                      style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                            color: color,
+                            fontWeight: FontWeight.w700,
+                          ),
+                    ),
+                  ],
+                ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          InfoList(rows: rows),
+          if (inv.paymentPercentage > Decimal.zero &&
+              inv.paymentPercentage < Decimal.fromInt(100)) ...[
+            const SizedBox(height: 12),
+            ClipRRect(
+              borderRadius: BorderRadius.circular(4),
+              child: LinearProgressIndicator(
+                value: inv.paymentPercentage.toDouble() / 100.0,
+                minHeight: 6,
+                backgroundColor: cs.surfaceContainerHighest,
+                valueColor: AlwaysStoppedAnimation<Color>(cs.primary),
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
   }
 
   static String _fmtDate(DateTime dt) => '${dt.day.toString().padLeft(2, '0')}/'
       '${dt.month.toString().padLeft(2, '0')}/'
       '${dt.year}';
 
-  // ── Items (read-only) ──
+  // ============================================================================
+  // Items
+  // ============================================================================
 
-  Widget _itemsBlock(List<OrderedItem> items, AppLocalizations l10n) {
-    final cs = Theme.of(context).colorScheme;
-    final theme = Theme.of(context);
-
-    return Container(
-      padding: const EdgeInsets.fromLTRB(12, 6, 12, 12),
-      decoration: BoxDecoration(
-        color: cs.surfaceContainerHighest.withOpacity(0.35),
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: cs.outlineVariant.withOpacity(0.5)),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          for (var i = 0; i < items.length; i++) ...[
-            _itemRow(items[i], i, cs, theme, l10n),
-            if (i != items.length - 1)
-              Divider(
-                height: 16,
-                color: cs.outlineVariant.withOpacity(0.3),
-              ),
-          ],
-          const SizedBox(height: 10),
-          _totalsBlock(items, cs, theme, l10n),
-        ],
-      ),
-    );
-  }
-
-  Widget _itemRow(
-    OrderedItem item,
-    int index,
-    ColorScheme cs,
-    ThemeData theme,
-    AppLocalizations l10n,
-  ) {
-    final product = item.orderedProduct;
-    final name = (product?.productName.trim().isNotEmpty ?? false)
-        ? product!.productName
-        : l10n.deliveryDetailsProductFallback(item.orderedProductId ?? 0);
-    final brand = product?.productBrand.trim() ?? '';
-    final isDelivered = item.isDelivered;
-
-    // Prefer the nested delivery status when present; fall back to
-    // the line's own status string.
-    final statusLabel = _itemDeliveryStatusLabel(item, l10n);
-
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Container(
-          width: 32,
-          height: 32,
-          alignment: Alignment.center,
-          decoration: BoxDecoration(
-            color: cs.primary.withOpacity(0.10),
-            borderRadius: BorderRadius.circular(8),
-          ),
-          child: Text(
-            '${index + 1}',
-            style: theme.textTheme.labelMedium?.copyWith(
-              fontWeight: FontWeight.w700,
-              color: cs.primary,
-            ),
-          ),
-        ),
-        const SizedBox(width: 12),
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                name,
-                style: theme.textTheme.bodyMedium?.copyWith(
-                  fontWeight: FontWeight.w600,
-                  color: cs.onSurface,
-                ),
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-              ),
-              if (brand.isNotEmpty) ...[
-                const SizedBox(height: 2),
-                Text(
-                  brand,
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: cs.onSurfaceVariant,
-                  ),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ],
-              const SizedBox(height: 4),
-              Row(
-                children: [
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 6,
-                      vertical: 2,
-                    ),
-                    decoration: BoxDecoration(
-                      color: cs.surface,
-                      borderRadius: BorderRadius.circular(6),
-                      border: Border.all(
-                        color: cs.outlineVariant.withOpacity(0.5),
-                      ),
-                    ),
-                    child: Text(
-                      '× ${item.orderedQuantity}',
-                      style: theme.textTheme.labelSmall?.copyWith(
-                        fontWeight: FontWeight.w700,
-                        color: cs.onSurface,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 6),
-                  Text(
-                    '${l10n.price(item.unitPrice.toStringAsFixed(2))} / unit',
-                    style: theme.textTheme.labelSmall?.copyWith(
-                      color: cs.onSurfaceVariant,
-                    ),
-                  ),
-                ],
-              ),
-              if (statusLabel != null) ...[
-                const SizedBox(height: 4),
-                Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(
-                      isDelivered
-                          ? Icons.check_circle_rounded
-                          : Icons.local_shipping_outlined,
-                      size: 12,
-                      color: isDelivered
-                          ? Colors.green.shade600
-                          : cs.onSurfaceVariant,
-                    ),
-                    const SizedBox(width: 4),
-                    Text(
-                      statusLabel,
-                      style: theme.textTheme.labelSmall?.copyWith(
-                        color: isDelivered
-                            ? Colors.green.shade700
-                            : cs.onSurfaceVariant,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  ],
-                ),
-              ],
-            ],
-          ),
-        ),
-        const SizedBox(width: 8),
-        Text(
-          l10n.price(item.totalPrice.toStringAsFixed(2)),
-          style: theme.textTheme.bodyMedium?.copyWith(
-            fontWeight: FontWeight.w700,
-            color: cs.onSurface,
-          ),
-        ),
-      ],
-    );
-  }
-
-  Widget _totalsBlock(
-    List<OrderedItem> items,
-    ColorScheme cs,
-    ThemeData theme,
-    AppLocalizations l10n,
-  ) {
-    final subtotal = items.fold(
-      Decimal.zero,
-      (sum, item) => sum + item.priceBeforeVat,
-    );
-    final vatTotal = items.fold(
-      Decimal.zero,
-      (sum, item) => sum + item.vatAmount,
-    );
-    final deliveryTotal = items.fold(
-      Decimal.zero,
-      (sum, item) => sum + (item.orderedItemDeliveryFee ?? Decimal.zero),
-    );
-    final total = items.fold(
-      Decimal.zero,
-      (sum, item) => sum + item.totalPrice,
-    );
-
-    return Container(
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: cs.surface,
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: cs.outlineVariant.withOpacity(0.4)),
-      ),
-      child: Column(
-        children: [
-          _totalsLine(
-            theme,
-            cs,
-            l10n.subtotal,
-            l10n.price(subtotal.toStringAsFixed(2)),
-          ),
-          if (vatTotal > Decimal.zero) ...[
-            const SizedBox(height: 4),
-            _totalsLine(
-              theme,
-              cs,
-              l10n.vatLabel,
-              l10n.price(vatTotal.toStringAsFixed(2)),
-              valueColor: Colors.blue.shade700,
-            ),
-          ],
-          if (deliveryTotal > Decimal.zero) ...[
-            const SizedBox(height: 4),
-            _totalsLine(
-              theme,
-              cs,
-              l10n.deliveryDetailSectionItems,
-              l10n.price(deliveryTotal.toStringAsFixed(2)),
-              valueColor: Colors.orange.shade700,
-            ),
-          ],
-          const Divider(height: 16),
-          _totalsLine(
-            theme,
-            cs,
-            l10n.deliveryDetailTotalsTotal,
-            l10n.price(total.toStringAsFixed(2)),
-            emphasized: true,
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _totalsLine(
-    ThemeData theme,
-    ColorScheme cs,
-    String label,
-    String value, {
-    Color? valueColor,
-    bool emphasized = false,
-  }) {
-    return Row(
-      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-      children: [
-        Text(
-          label,
-          style: theme.textTheme.bodySmall?.copyWith(
-            color: cs.onSurfaceVariant,
-            fontWeight: emphasized ? FontWeight.w700 : FontWeight.w500,
-          ),
-        ),
-        Text(
-          value,
-          style: theme.textTheme.bodyMedium?.copyWith(
-            fontWeight: emphasized ? FontWeight.w800 : FontWeight.w600,
-            color: valueColor ?? cs.onSurface,
-          ),
-        ),
-      ],
-    );
-  }
-
-  /// Localized delivery status for an item, or `null` when the line
-  /// has no status to show.
-  ///
-  /// Prefers the nested `delivery.deliveryStatus` (typed enum) and
-  /// falls back to the flat `orderedItemDeliveryStatus` string the
-  /// wire sometimes carries without a nested delivery record.
-  String? _itemDeliveryStatusLabel(
-    OrderedItem item,
-    AppLocalizations l10n,
-  ) {
+  String? _itemStatusLabel(OrderedItem item, AppLocalizations l10n) {
     final nested = item.delivery?.deliveryStatus;
     if (nested != null) {
       switch (nested) {
@@ -862,10 +499,263 @@ class _DeliveryDetailsSheetState extends State<DeliveryDetailsSheet> {
     }
   }
 
-  // ── Products (selection) ──
-
-  Widget _productSelection(AppLocalizations l10n) {
+  Widget _buildItems(List<OrderedItem> items, AppLocalizations l10n) {
     final cs = Theme.of(context).colorScheme;
+    final theme = Theme.of(context);
+
+    final subtotal = items.fold(Decimal.zero, (s, i) => s + i.priceBeforeVat);
+    final vat = items.fold(Decimal.zero, (s, i) => s + i.vatAmount);
+    final shipping = items.fold(
+        Decimal.zero, (s, i) => s + (i.orderedItemDeliveryFee ?? Decimal.zero));
+    final total = items.fold(Decimal.zero, (s, i) => s + i.totalPrice);
+
+    Widget totalLine(String label, Decimal v, {bool emphasize = false}) {
+      return Padding(
+        padding: const EdgeInsets.symmetric(vertical: 3),
+        child: Row(
+          children: [
+            Text(
+              label,
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: emphasize ? cs.onSurface : cs.onSurfaceVariant,
+                fontWeight: emphasize ? FontWeight.w700 : FontWeight.w500,
+              ),
+            ),
+            const Spacer(),
+            Text(
+              l10n.price(v.toStringAsFixed(2)),
+              style: theme.textTheme.bodyMedium?.copyWith(
+                fontWeight: emphasize ? FontWeight.w800 : FontWeight.w600,
+                color: emphasize ? cs.primary : cs.onSurface,
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
+    return _card(
+      Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          for (var i = 0; i < items.length; i++) ...[
+            _buildItemRow(items[i], i, l10n),
+            if (i != items.length - 1)
+              Divider(
+                height: 18,
+                color: cs.outlineVariant.withOpacity(0.35),
+              ),
+          ],
+          const SizedBox(height: 8),
+          totalLine(l10n.subtotal, subtotal),
+          if (vat > Decimal.zero) totalLine(l10n.vatLabel, vat),
+          if (shipping > Decimal.zero)
+            totalLine(l10n.deliveryDetailSectionItems, shipping),
+          const Divider(height: 16),
+          totalLine(l10n.deliveryDetailTotalsTotal, total, emphasize: true),
+        ],
+      ),
+      padding: const EdgeInsets.fromLTRB(12, 10, 12, 12),
+    );
+  }
+
+  Widget _buildItemRow(OrderedItem item, int index, AppLocalizations l10n) {
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
+    final product = item.orderedProduct;
+    final name = (product?.productName.trim().isNotEmpty ?? false)
+        ? product!.productName
+        : l10n.deliveryDetailsProductFallback(item.orderedProductId ?? 0);
+    final brand = product?.productBrand.trim() ?? '';
+    final status = _itemStatusLabel(item, l10n);
+    final delivered = item.isDelivered;
+
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Container(
+          width: 28,
+          height: 28,
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            color: cs.primary.withOpacity(0.10),
+            borderRadius: BorderRadius.circular(8),
+          ),
+          child: Text(
+            '${index + 1}',
+            style: theme.textTheme.labelMedium?.copyWith(
+              fontWeight: FontWeight.w700,
+              color: cs.primary,
+            ),
+          ),
+        ),
+        const SizedBox(width: 10),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                name,
+                style: theme.textTheme.bodyMedium
+                    ?.copyWith(fontWeight: FontWeight.w600),
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+              ),
+              if (brand.isNotEmpty) ...[
+                const SizedBox(height: 2),
+                Text(
+                  brand,
+                  style: theme.textTheme.bodySmall
+                      ?.copyWith(color: cs.onSurfaceVariant),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ],
+              const SizedBox(height: 4),
+              Text(
+                '× ${item.orderedQuantity}  ·  '
+                '${l10n.price(item.unitPrice.toStringAsFixed(2))}',
+                style: theme.textTheme.labelSmall
+                    ?.copyWith(color: cs.onSurfaceVariant),
+              ),
+              if (status != null) ...[
+                const SizedBox(height: 3),
+                Text(
+                  status,
+                  style: theme.textTheme.labelSmall?.copyWith(
+                    color:
+                        delivered ? Colors.green.shade700 : cs.onSurfaceVariant,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+        const SizedBox(width: 8),
+        Text(
+          l10n.price(item.totalPrice.toStringAsFixed(2)),
+          style: theme.textTheme.bodyMedium?.copyWith(
+            fontWeight: FontWeight.w700,
+            color: cs.onSurface,
+          ),
+        ),
+      ],
+    );
+  }
+
+  // ============================================================================
+  // Context (provider + broker)
+  // ============================================================================
+
+  Widget _buildContext(AppLocalizations l10n) {
+    final cs = Theme.of(context).colorScheme;
+    final theme = Theme.of(context);
+    final provider = widget.delivery.deliveryProvider;
+    final broker = widget.delivery.deliveryBroker;
+
+    final rows = <Widget>[];
+
+    Widget contextHeader({
+      required String title,
+      required String subtitle,
+      String? logoUrl,
+      Widget? trailing,
+    }) {
+      return Padding(
+        padding: const EdgeInsets.only(bottom: 8),
+        child: Row(
+          children: [
+            if (logoUrl != null && logoUrl.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.only(right: 10),
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(6),
+                  child: Image.network(
+                    logoUrl,
+                    width: 24,
+                    height: 24,
+                    fit: BoxFit.contain,
+                    errorBuilder: (_, __, ___) => const SizedBox.shrink(),
+                  ),
+                ),
+              ),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    subtitle.toUpperCase(),
+                    style: theme.textTheme.labelSmall?.copyWith(
+                      color: cs.onSurfaceVariant,
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: 0.4,
+                    ),
+                  ),
+                  Text(
+                    title,
+                    style: theme.textTheme.titleSmall
+                        ?.copyWith(fontWeight: FontWeight.w700),
+                  ),
+                ],
+              ),
+            ),
+            if (trailing != null) trailing,
+          ],
+        ),
+      );
+    }
+
+    if (provider != null) {
+      final name = provider.displayName.trim();
+      rows.add(contextHeader(
+        title: name.isEmpty ? l10n.deliveryDetailSectionProvider : name,
+        subtitle: l10n.deliveryDetailSectionProvider,
+        trailing: provider.verified == true
+            ? Icon(Icons.verified_rounded, size: 16, color: cs.primary)
+            : null,
+      ));
+      rows.add(InfoList(rows: [
+        (
+          l10n.verifiedLabel,
+          provider.verified == null
+              ? l10n.unknownLabel
+              : provider.verified!
+                  ? l10n.verifiedLabel
+                  : l10n.unverifiedLabel,
+        ),
+      ]));
+    }
+
+    if (broker != null) {
+      if (rows.isNotEmpty) rows.add(const Divider(height: 20));
+      rows.add(contextHeader(
+        title: broker.displayName,
+        subtitle: l10n.deliveryDetailSectionBroker,
+        logoUrl: broker.logoUrl,
+        trailing: broker.verified
+            ? Icon(Icons.verified_rounded, size: 16, color: cs.primary)
+            : null,
+      ));
+      rows.add(InfoList(rows: [
+        if (broker.name != null && broker.name!.trim().isNotEmpty)
+          (l10n.deliveryDetailFieldBrokerName, broker.name!),
+        if (broker.label != null && broker.label!.trim().isNotEmpty)
+          (l10n.deliveryDetailFieldBrokerLabel, broker.label!),
+      ]));
+    }
+
+    return _card(Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: rows,
+    ));
+  }
+
+  // ============================================================================
+  // Products
+  // ============================================================================
+
+  Widget _buildProductSelection(AppLocalizations l10n) {
     final scope = _effectiveProviderId;
     final allowed = widget.initialProductIds.toSet();
 
@@ -889,50 +779,56 @@ class _DeliveryDetailsSheetState extends State<DeliveryDetailsSheet> {
         visible.where((p) => _selected.contains(p.id_product)).toList();
 
     return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (visible.length > 5) _searchBox(cs, l10n),
-        if (visible.length > 5) const SizedBox(height: 10),
+        if (visible.length > 5) ...[
+          _buildSearchBox(l10n),
+          const SizedBox(height: 10),
+        ],
         if (selected.isNotEmpty) ...[
-          _selectionSummary(selected, l10n),
+          _buildSelectionSummary(selected, l10n),
           const SizedBox(height: 10),
         ],
         if (visible.isEmpty)
-          _emptyBox(cs, l10n.deliveryDetailsNoProducts,
-              icon: Icons.inventory_2_outlined)
+          _buildEmptyBox(
+            message: l10n.deliveryDetailsNoProducts,
+            icon: Icons.inventory_2_outlined,
+          )
         else if (filtered.isEmpty)
-          _emptyBox(cs, l10n.deliveryDetailsNoMatches(_searchQuery),
-              icon: Icons.search_off,
-              action: TextButton(
-                onPressed: () => _searchController.clear(),
-                child: Text(l10n.commonClear),
-              ))
+          _buildEmptyBox(
+            message: l10n.deliveryDetailsNoMatches(_searchQuery),
+            icon: Icons.search_off,
+            action: TextButton(
+              onPressed: () => _searchController.clear(),
+              child: Text(l10n.commonClear),
+            ),
+          )
         else
           ConstrainedBox(
             constraints: const BoxConstraints(maxHeight: 320),
-            child: Container(
-              decoration: BoxDecoration(
-                color: cs.surface,
-                borderRadius: BorderRadius.circular(14),
-                border: Border.all(color: cs.outlineVariant.withOpacity(0.5)),
-              ),
-              child: ListView.separated(
+            child: _card(
+              ListView.separated(
                 shrinkWrap: true,
                 padding: EdgeInsets.zero,
                 itemCount: filtered.length,
                 separatorBuilder: (_, __) => Divider(
                   height: 1,
-                  color: cs.outlineVariant.withOpacity(0.3),
+                  color: Theme.of(context)
+                      .colorScheme
+                      .outlineVariant
+                      .withOpacity(0.3),
                 ),
-                itemBuilder: (_, i) => _productRow(filtered[i], cs, l10n),
+                itemBuilder: (_, i) => _buildProductRow(filtered[i], l10n),
               ),
+              padding: EdgeInsets.zero,
             ),
           ),
       ],
     );
   }
 
-  Widget _searchBox(ColorScheme cs, AppLocalizations l10n) {
+  Widget _buildSearchBox(AppLocalizations l10n) {
+    final cs = Theme.of(context).colorScheme;
     return Container(
       decoration: BoxDecoration(
         color: cs.surfaceContainerHighest.withOpacity(0.4),
@@ -950,7 +846,7 @@ class _DeliveryDetailsSheetState extends State<DeliveryDetailsSheet> {
               : IconButton(
                   icon: Icon(Icons.close_rounded,
                       size: 18, color: cs.onSurfaceVariant),
-                  onPressed: () => _searchController.clear(),
+                  onPressed: _searchController.clear,
                 ),
           border: InputBorder.none,
           contentPadding:
@@ -960,14 +856,9 @@ class _DeliveryDetailsSheetState extends State<DeliveryDetailsSheet> {
     );
   }
 
-  Widget _productRow(
-    Product product,
-    ColorScheme cs,
-    AppLocalizations l10n,
-  ) {
+  Widget _buildProductRow(Product product, AppLocalizations l10n) {
+    final cs = Theme.of(context).colorScheme;
     final id = product.id_product ?? 0;
-    if (id <= 0) return const SizedBox.shrink();
-
     final selected = _selected.contains(id);
     final stock = product.product_quantity ?? 0;
     final outOfStock = stock <= 0;
@@ -975,6 +866,7 @@ class _DeliveryDetailsSheetState extends State<DeliveryDetailsSheet> {
         ? product.product_name!
         : l10n.deliveryDetailsProductFallback(id);
     final brand = product.product_brand?.trim() ?? '';
+    final color = outOfStock ? cs.error : Colors.green.shade600;
 
     return Material(
       color: selected ? cs.primary.withOpacity(0.06) : Colors.transparent,
@@ -1036,7 +928,12 @@ class _DeliveryDetailsSheetState extends State<DeliveryDetailsSheet> {
                           ),
                           const SizedBox(width: 8),
                         ],
-                        _stockPill(stock, cs, l10n),
+                        _pill(
+                          outOfStock
+                              ? l10n.deliveryDetailsStockOut
+                              : l10n.deliveryDetailsStockIn(stock),
+                          color,
+                        ),
                       ],
                     ),
                   ],
@@ -1049,24 +946,10 @@ class _DeliveryDetailsSheetState extends State<DeliveryDetailsSheet> {
     );
   }
 
-  Widget _stockPill(int stock, ColorScheme cs, AppLocalizations l10n) {
-    final out = stock <= 0;
-    final color = out ? cs.error : Colors.green;
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
-      decoration: BoxDecoration(
-        color: color.withOpacity(0.10),
-        borderRadius: BorderRadius.circular(6),
-      ),
-      child: Text(
-        out ? l10n.deliveryDetailsStockOut : l10n.deliveryDetailsStockIn(stock),
-        style:
-            TextStyle(fontSize: 10, fontWeight: FontWeight.w700, color: color),
-      ),
-    );
-  }
-
-  Widget _selectionSummary(List<Product> selected, AppLocalizations l10n) {
+  Widget _buildSelectionSummary(
+    List<Product> selected,
+    AppLocalizations l10n,
+  ) {
     final cs = Theme.of(context).colorScheme;
     return Container(
       decoration: BoxDecoration(
@@ -1118,7 +1001,7 @@ class _DeliveryDetailsSheetState extends State<DeliveryDetailsSheet> {
                       spacing: 6,
                       runSpacing: 6,
                       children: selected
-                          .map((p) => _selectedChip(p, cs, l10n))
+                          .map((p) => _buildSelectedChip(p, l10n))
                           .toList(),
                     ),
                   )
@@ -1129,7 +1012,8 @@ class _DeliveryDetailsSheetState extends State<DeliveryDetailsSheet> {
     );
   }
 
-  Widget _selectedChip(Product p, ColorScheme cs, AppLocalizations l10n) {
+  Widget _buildSelectedChip(Product p, AppLocalizations l10n) {
+    final cs = Theme.of(context).colorScheme;
     final name = (p.product_name?.trim().isNotEmpty ?? false)
         ? p.product_name!
         : l10n.deliveryDetailsProductFallback(p.id_product ?? 0);
@@ -1167,21 +1051,21 @@ class _DeliveryDetailsSheetState extends State<DeliveryDetailsSheet> {
     );
   }
 
-  Widget _emptyBox(
-    ColorScheme cs,
-    String message, {
+  Widget _buildEmptyBox({
+    required String message,
     required IconData icon,
     Widget? action,
   }) {
+    final cs = Theme.of(context).colorScheme;
     return Container(
-      padding: const EdgeInsets.all(20),
+      padding: const EdgeInsets.all(18),
       decoration: BoxDecoration(
         color: cs.surfaceContainerHighest.withOpacity(0.3),
         borderRadius: BorderRadius.circular(12),
       ),
       child: Row(
         children: [
-          Icon(icon, color: cs.onSurfaceVariant, size: 22),
+          Icon(icon, color: cs.onSurfaceVariant, size: 20),
           const SizedBox(width: 12),
           Expanded(
             child: Text(
@@ -1201,113 +1085,215 @@ class _DeliveryDetailsSheetState extends State<DeliveryDetailsSheet> {
     });
   }
 
-  // ── Packages ──
+  // ============================================================================
+  // Packages
+  // ============================================================================
 
-  Widget _packageFields(AppLocalizations l10n) {
+  Widget _buildPackages(AppLocalizations l10n) {
     return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         for (var i = 0; i < _packages.length; i++)
           Padding(
             padding: const EdgeInsets.only(bottom: 12),
-            child: _packageRow(i, l10n),
+            child: _buildPackageRow(i, l10n),
           ),
-        Align(
-          alignment: Alignment.centerLeft,
-          child: OutlinedButton.icon(
-            onPressed: () => setState(() => _packages.add(_PackageInput())),
-            icon: const Icon(Icons.add),
-            label: Text(l10n.deliveryDetailsAddPackage),
-          ),
-        ),
-        Align(
-          alignment: Alignment.centerLeft,
-          child: Text(
-            l10n.deliveryDetailsPackageSummary(
-              _packages.length,
-              _totalWeight?.toString() ?? '—',
+        Row(
+          children: [
+            OutlinedButton.icon(
+              onPressed: () => setState(() => _packages.add(PackageInput())),
+              icon: const Icon(Icons.add, size: 18),
+              label: Text(l10n.deliveryDetailsAddPackage),
             ),
-            style: const TextStyle(fontSize: 12),
-          ),
+            const Spacer(),
+            Text(
+              l10n.deliveryDetailsPackageSummary(
+                _packages.length,
+                _totalWeight?.toStringAsFixed(2) ?? '—',
+              ),
+              style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                    color: Theme.of(context).colorScheme.onSurfaceVariant,
+                  ),
+            ),
+          ],
         ),
       ],
     );
   }
 
-  Widget _packageRow(int index, AppLocalizations l10n) {
-    final pkg = _packages[index];
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Expanded(
-              flex: 2,
-              child: _dimensionField(
-                controller: pkg.length,
-                label: l10n.deliveryDetailsDimensionLength,
-              ),
-            ),
-            const SizedBox(width: 6),
-            Expanded(
-              flex: 2,
-              child: _dimensionField(
-                controller: pkg.width,
-                label: l10n.deliveryDetailsDimensionWidth,
-              ),
-            ),
-            const SizedBox(width: 6),
-            Expanded(
-              flex: 2,
-              child: _dimensionField(
-                controller: pkg.height,
-                label: l10n.deliveryDetailsDimensionHeight,
-              ),
-            ),
-            const SizedBox(width: 6),
-            SizedBox(
-              width: 72,
-              child: DropdownButtonFormField<String>(
-                value: pkg.unit,
-                decoration: InputDecoration(
-                  labelText: l10n.deliveryDetailsUnitLabel,
-                  border: const OutlineInputBorder(),
-                  isDense: true,
-                  contentPadding: const EdgeInsets.symmetric(
-                    horizontal: 8,
-                    vertical: 12,
-                  ),
-                ),
-                items: const [
-                  DropdownMenuItem(value: 'm', child: Text('m')),
-                  DropdownMenuItem(value: 'cm', child: Text('cm')),
-                ],
-                onChanged: (v) {
-                  if (v == null) return;
-                  setState(() => pkg.unit = v);
-                },
-              ),
-            ),
-          ],
+  Widget _buildPackageRow(int index, AppLocalizations l10n) {
+    final input = _packages[index];
+    final canRemove = _packages.length > 1;
+
+    Widget dimField(
+      TextEditingController controller,
+      String label, {
+      bool compact = false,
+    }) {
+      return TextFormField(
+        controller: controller,
+        keyboardType: const TextInputType.numberWithOptions(decimal: true),
+        decoration: InputDecoration(
+          labelText: label,
+          border: const OutlineInputBorder(),
+          isDense: !compact,
+          contentPadding: compact
+              ? const EdgeInsets.fromLTRB(10, 14, 10, 8)
+              : const EdgeInsets.symmetric(horizontal: 12, vertical: 14),
+          labelStyle: TextStyle(fontSize: compact ? 12 : 14),
+          floatingLabelStyle: TextStyle(fontSize: compact ? 11 : 12),
         ),
-        const SizedBox(height: 8),
-        Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Expanded(
-              flex: 4,
-              child: TextFormField(
-                controller: pkg.weight,
+        validator: (value) {
+          final d = double.tryParse(value ?? '');
+          return (d == null || d <= 0)
+              ? l10n.deliveryDetailsValidationRequired
+              : null;
+        },
+      );
+    }
+
+    Widget unitDropdown({required bool compact}) {
+      return DropdownButtonFormField<String>(
+        value: input.unit,
+        isExpanded: true,
+        decoration: const InputDecoration(
+          labelText: 'Unit',
+          border: OutlineInputBorder(),
+          isDense: true,
+          contentPadding: EdgeInsets.symmetric(horizontal: 8, vertical: 12),
+        ),
+        items: const [
+          DropdownMenuItem(value: 'm', child: Text('m')),
+          DropdownMenuItem(value: 'cm', child: Text('cm')),
+        ],
+        onChanged: (v) {
+          if (v != null) input.unit = v;
+        },
+      );
+    }
+
+    return _card(
+      Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          // Header row: index + remove button
+          Row(
+            children: [
+              Text(
+                '#${index + 1}',
+                style: const TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              const Spacer(),
+              IconButton(
+                onPressed: canRemove
+                    ? () => setState(() {
+                          _packages.removeAt(index).dispose();
+                          _totalWeight = _sumPackageWeights();
+                        })
+                    : null,
+                icon: const Icon(Icons.remove_circle_outline, size: 20),
+                tooltip: l10n.deliveryDetailsRemovePackage,
+                visualDensity: VisualDensity.compact,
+              ),
+            ],
+          ),
+          // Dimensions
+          LayoutBuilder(
+            builder: (context, c) {
+              final compact = c.maxWidth < 360;
+              if (compact) {
+                // Narrow: three dims on one row, unit below.
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Row(
+                      children: [
+                        Expanded(
+                          child: dimField(
+                            input.length,
+                            l10n.deliveryDetailsDimensionLength,
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: dimField(
+                            input.width,
+                            l10n.deliveryDetailsDimensionWidth,
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: dimField(
+                            input.height,
+                            l10n.deliveryDetailsDimensionHeight,
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    Align(
+                      alignment: Alignment.centerRight,
+                      child: SizedBox(
+                        width: 96,
+                        child: unitDropdown(compact: true),
+                      ),
+                    ),
+                  ],
+                );
+              }
+              // Wide: single row with the unit inline.
+              return Row(
+                children: [
+                  Expanded(
+                    flex: 2,
+                    child: dimField(
+                      input.length,
+                      l10n.deliveryDetailsDimensionLength,
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    flex: 2,
+                    child: dimField(
+                      input.width,
+                      l10n.deliveryDetailsDimensionWidth,
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    flex: 2,
+                    child: dimField(
+                      input.height,
+                      l10n.deliveryDetailsDimensionHeight,
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  SizedBox(
+                    width: 72,
+                    child: unitDropdown(compact: false),
+                  ),
+                ],
+              );
+            },
+          ),
+          const SizedBox(height: 8),
+          // Weight row (unchanged shape, but same technique applies)
+          LayoutBuilder(
+            builder: (context, c) {
+              final compact = c.maxWidth < 360;
+              final weightField = TextFormField(
+                controller: input.weight,
                 keyboardType:
                     const TextInputType.numberWithOptions(decimal: true),
                 decoration: InputDecoration(
                   labelText: l10n.deliveryDetailsPackageWeightLabel(index + 1),
                   border: const OutlineInputBorder(),
                   isDense: true,
-                  contentPadding: const EdgeInsets.symmetric(
-                    horizontal: 12,
-                    vertical: 14,
-                  ),
+                  contentPadding:
+                      const EdgeInsets.symmetric(horizontal: 12, vertical: 14),
                 ),
                 validator: (value) {
                   final text = value?.trim() ?? '';
@@ -1317,24 +1303,18 @@ class _DeliveryDetailsSheetState extends State<DeliveryDetailsSheet> {
                       ? l10n.deliveryDetailsValidationEnterWeight
                       : null;
                 },
-                onChanged: (_) => setState(() {
-                  _totalWeight = _sumPackageWeights();
-                }),
-              ),
-            ),
-            const SizedBox(width: 6),
-            SizedBox(
-              width: 78,
-              child: DropdownButtonFormField<String>(
-                value: pkg.weightUnit,
-                decoration: InputDecoration(
-                  labelText: l10n.deliveryDetailsWeightUnitLabel,
-                  border: const OutlineInputBorder(),
+                onChanged: (_) =>
+                    setState(() => _totalWeight = _sumPackageWeights()),
+              );
+              final weightUnitField = DropdownButtonFormField<String>(
+                value: input.weightUnit,
+                isExpanded: true,
+                decoration: const InputDecoration(
+                  labelText: 'Unit',
+                  border: OutlineInputBorder(),
                   isDense: true,
-                  contentPadding: const EdgeInsets.symmetric(
-                    horizontal: 8,
-                    vertical: 12,
-                  ),
+                  contentPadding:
+                      EdgeInsets.symmetric(horizontal: 8, vertical: 12),
                 ),
                 items: const [
                   DropdownMenuItem(value: 'kg', child: Text('kg')),
@@ -1343,51 +1323,36 @@ class _DeliveryDetailsSheetState extends State<DeliveryDetailsSheet> {
                 onChanged: (v) {
                   if (v == null) return;
                   setState(() {
-                    pkg.weightUnit = v;
+                    input.weightUnit = v;
                     _totalWeight = _sumPackageWeights();
                   });
                 },
-              ),
-            ),
-            const SizedBox(width: 4),
-            IconButton(
-              onPressed: _packages.length == 1
-                  ? null
-                  : () => setState(() {
-                        _packages.removeAt(index).dispose();
-                        _totalWeight = _sumPackageWeights();
-                      }),
-              icon: const Icon(Icons.remove_circle_outline),
-              tooltip: l10n.deliveryDetailsRemovePackage,
-            ),
-          ],
-        ),
-      ],
-    );
-  }
-
-  Widget _dimensionField({
-    required TextEditingController controller,
-    required String label,
-  }) {
-    return TextFormField(
-      controller: controller,
-      keyboardType: const TextInputType.numberWithOptions(decimal: true),
-      decoration: InputDecoration(
-        labelText: label,
-        border: const OutlineInputBorder(),
-        isDense: true,
-        contentPadding: const EdgeInsets.symmetric(
-          horizontal: 12,
-          vertical: 14,
-        ),
+              );
+              if (compact) {
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    weightField,
+                    const SizedBox(height: 8),
+                    Align(
+                      alignment: Alignment.centerRight,
+                      child: SizedBox(width: 96, child: weightUnitField),
+                    ),
+                  ],
+                );
+              }
+              return Row(
+                children: [
+                  Expanded(flex: 4, child: weightField),
+                  const SizedBox(width: 6),
+                  SizedBox(width: 78, child: weightUnitField),
+                ],
+              );
+            },
+          ),
+        ],
       ),
-      validator: (value) {
-        final d = double.tryParse(value ?? '');
-        return (d == null || d <= 0)
-            ? AppLocalizations.of(context)!.deliveryDetailsValidationRequired
-            : null;
-      },
+      padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
     );
   }
 
@@ -1403,10 +1368,13 @@ class _DeliveryDetailsSheetState extends State<DeliveryDetailsSheet> {
     return any ? totalKg : null;
   }
 
-  // ── Shipping ──
+  // ============================================================================
+  // Shipping
+  // ============================================================================
 
-  Widget _shippingFields(AppLocalizations l10n) {
+  Widget _buildShipping(AppLocalizations l10n) {
     return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         TextFormField(
           controller: _feeController,
@@ -1427,7 +1395,7 @@ class _DeliveryDetailsSheetState extends State<DeliveryDetailsSheet> {
           },
         ),
         const SizedBox(height: 12),
-        _brokerPicker(l10n),
+        _buildBrokerPicker(l10n),
         const SizedBox(height: 12),
         DropdownButtonFormField<String>(
           value: _shippingMethod,
@@ -1455,30 +1423,36 @@ class _DeliveryDetailsSheetState extends State<DeliveryDetailsSheet> {
     );
   }
 
-  Widget _brokerPicker(AppLocalizations l10n) {
+  Widget _buildBrokerPicker(AppLocalizations l10n) {
     final cs = Theme.of(context).colorScheme;
-
     final notifier = context.watch<DeliveryChangeNotifier>();
     final brokers = notifier.brokers;
     final loading = notifier.isBrokersLoading;
     final error = notifier.brokerError;
 
     final ids = brokers.map((b) => b.id).toSet();
-    final value = (_selectedBrokerId != null && ids.contains(_selectedBrokerId))
-        ? _selectedBrokerId
-        : null;
+    final pending = _selectedBrokerId;
+    final missing = pending != null && pending > 0 && !ids.contains(pending);
+
+    final helper = loading
+        ? l10n.deliveryDetailsBrokerLoading
+        : error != null
+            ? l10n.deliveryDetailsBrokerLoadFailed
+            : brokers.isEmpty
+                ? l10n.deliveryDetailsBrokerNoneAvailable
+                : l10n.deliveryDetailsBrokerHelper(brokers.length);
 
     return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         DropdownButtonFormField<int?>(
-          value: value,
+          value: pending,
           isExpanded: true,
           decoration: InputDecoration(
             labelText: l10n.deliveryDetailsBrokerLabel,
             prefixIcon: const Icon(Icons.store_mall_directory_outlined),
             border: const OutlineInputBorder(),
-            helperText: _brokerHelper(l10n, brokers.length, loading, error),
+            helperText: helper,
             helperMaxLines: 2,
           ),
           items: [
@@ -1492,6 +1466,17 @@ class _DeliveryDetailsSheetState extends State<DeliveryDetailsSheet> {
                 ),
               ),
             ),
+            if (missing)
+              DropdownMenuItem<int?>(
+                value: pending,
+                child: Text(
+                  l10n.unknown,
+                  style: TextStyle(
+                    color: cs.onSurfaceVariant,
+                    fontStyle: FontStyle.italic,
+                  ),
+                ),
+              ),
             ...brokers.map((b) => DropdownMenuItem<int?>(
                   value: b.id,
                   child: Row(
@@ -1505,23 +1490,9 @@ class _DeliveryDetailsSheetState extends State<DeliveryDetailsSheet> {
                       ),
                       if (!b.verified) ...[
                         const SizedBox(width: 8),
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 6,
-                            vertical: 1,
-                          ),
-                          decoration: BoxDecoration(
-                            color: cs.error.withOpacity(0.1),
-                            borderRadius: BorderRadius.circular(6),
-                          ),
-                          child: Text(
-                            l10n.deliveryDetailsBrokerUnverified,
-                            style: TextStyle(
-                              fontSize: 10,
-                              fontWeight: FontWeight.w700,
-                              color: cs.error,
-                            ),
-                          ),
+                        _pill(
+                          l10n.deliveryDetailsBrokerUnverified,
+                          cs.error,
                         ),
                       ],
                     ],
@@ -1532,46 +1503,26 @@ class _DeliveryDetailsSheetState extends State<DeliveryDetailsSheet> {
               loading ? null : (v) => setState(() => _selectedBrokerId = v),
         ),
         if (error != null && brokers.isEmpty && !loading)
-          Padding(
-            padding: const EdgeInsets.only(top: 6),
-            child: Align(
-              alignment: AlignmentDirectional.centerStart,
-              child: TextButton.icon(
-                onPressed: () => widget.notifier.refreshBrokers(),
-                icon: const Icon(Icons.refresh, size: 16),
-                label: Text(l10n.commonRetry),
-              ),
+          Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: TextButton.icon(
+              onPressed: () => widget.notifier.refreshBrokers(),
+              icon: const Icon(Icons.refresh, size: 16),
+              label: Text(l10n.commonRetry),
             ),
           ),
       ],
     );
   }
 
-  String? _brokerHelper(
-    AppLocalizations l10n,
-    int count,
-    bool loading,
-    String? error,
-  ) {
-    if (loading) return l10n.deliveryDetailsBrokerLoading;
-    if (error != null) return l10n.deliveryDetailsBrokerLoadFailed;
-    if (count == 0) return l10n.deliveryDetailsBrokerNoneAvailable;
-    return l10n.deliveryDetailsBrokerHelper(count);
-  }
+  // ============================================================================
+  // Additional
+  // ============================================================================
 
-  // ── Additional ──
-
-  Widget _additionalFields(AppLocalizations l10n) {
+  Widget _buildAdditional(AppLocalizations l10n) {
     return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        TextFormField(
-          controller: _merchantController,
-          decoration: InputDecoration(
-            labelText: l10n.deliveryDetailsMerchantLabel,
-            border: const OutlineInputBorder(),
-          ),
-        ),
-        const SizedBox(height: 12),
         TextFormField(
           controller: _goodsController,
           maxLines: 2,
@@ -1593,16 +1544,13 @@ class _DeliveryDetailsSheetState extends State<DeliveryDetailsSheet> {
     );
   }
 
-  Widget _submitButton(AppLocalizations l10n) {
-    if (_isLoading) {
-      return const Center(child: CircularProgressIndicator());
-    }
+  Widget _buildSubmit(AppLocalizations l10n) {
+    if (_isLoading) return const Center(child: CircularProgressIndicator());
     return SizedBox(
-      width: double.infinity,
       height: 54,
-      child: ElevatedButton(
+      child: FilledButton(
         onPressed: () => _submit(l10n),
-        style: ElevatedButton.styleFrom(
+        style: FilledButton.styleFrom(
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(14),
           ),
@@ -1615,11 +1563,13 @@ class _DeliveryDetailsSheetState extends State<DeliveryDetailsSheet> {
     );
   }
 
-  // ── Commit ──
+  // ============================================================================
+  // Commit
+  // ============================================================================
 
-  List<int> _validSelectedIds() {
+  Map<String, dynamic> _buildFields() {
     final scope = _effectiveProviderId;
-    return context
+    final selectedIds = context
         .read<ProductNotifier>()
         .products
         .where((p) =>
@@ -1628,13 +1578,10 @@ class _DeliveryDetailsSheetState extends State<DeliveryDetailsSheet> {
         .map((p) => p.id_product ?? 0)
         .where((id) => id > 0)
         .toList();
-  }
 
-  Map<String, dynamic> _buildFields() {
     final dimensionsWire =
         _packages.map((p) => p.toWire()).where((s) => s.isNotEmpty).join(', ');
 
-    final selectedIds = _validSelectedIds();
     final feeText = _feeController.text.trim();
 
     return {
@@ -1667,317 +1614,26 @@ class _DeliveryDetailsSheetState extends State<DeliveryDetailsSheet> {
       if (success) {
         Navigator.pop(context, fields);
       } else {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-          content: Text(l10n.deliveryDetailsSaveFailed),
-          backgroundColor: Colors.red,
-        ));
+        _snack(l10n.deliveryDetailsSaveFailed);
       }
-    } catch (error) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-          content: Text(l10n.deliveryDetailsSaveFailed),
-          backgroundColor: Colors.red,
-        ));
-      }
+    } catch (_) {
+      if (mounted) _snack(l10n.deliveryDetailsSaveFailed);
     } finally {
       if (mounted) setState(() => _isLoading = false);
     }
   }
 
-  Widget _providerBlock(DeliveryProvider provider, AppLocalizations l10n) {
-    final cs = Theme.of(context).colorScheme;
-    final theme = Theme.of(context);
-    final rows = <Widget>[];
-
-    void add(String label, String? value, {bool copyable = false}) {
-      if (value == null || value.trim().isEmpty) return;
-      rows.add(_InfoRow(label: label, value: value, copyable: copyable));
-    }
-
-    add(l10n.deliveryDetailFieldProviderId,
-        provider.idProductProvider.toString(),
-        copyable: true);
-    add(l10n.deliveryDetailFieldProviderUserId, provider.userId?.toString(),
-        copyable: true);
-    add(l10n.deliveryDetailFieldProviderWalletId, provider.walletId?.toString(),
-        copyable: true);
-    add(l10n.deliveryDetailFieldProviderTypeId, provider.typeId?.toString(),
-        copyable: true);
-    add(
-      l10n.verifiedLabel,
-      provider.verified == null
-          ? l10n.unknownLabel
-          : provider.verified!
-              ? l10n.verifiedLabel
-              : l10n.unverifiedLabel,
-    );
-
-    if (rows.isEmpty) return const SizedBox.shrink();
-
-    return Container(
-      padding: const EdgeInsets.fromLTRB(12, 6, 12, 12),
-      decoration: BoxDecoration(
-        color: cs.surfaceContainerHighest.withOpacity(0.35),
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: cs.outlineVariant.withOpacity(0.5)),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Padding(
-            padding: const EdgeInsets.symmetric(vertical: 8),
-            child: Text(
-              provider.displayName,
-              style: theme.textTheme.titleSmall?.copyWith(
-                fontWeight: FontWeight.w700,
-              ),
-            ),
-          ),
-          const Divider(height: 1),
-          const SizedBox(height: 8),
-          ...rows,
-        ],
-      ),
-    );
-  }
-
-  Widget _brokerBlock(DeliveryBroker broker, AppLocalizations l10n) {
-    final cs = Theme.of(context).colorScheme;
-    final theme = Theme.of(context);
-    final rows = <Widget>[];
-
-    void add(String label, String? value, {bool copyable = false}) {
-      if (value == null || value.trim().isEmpty) return;
-      rows.add(_InfoRow(label: label, value: value, copyable: copyable));
-    }
-
-    add(l10n.deliveryDetailFieldBrokerId, broker.id.toString(), copyable: true);
-    add(l10n.deliveryDetailFieldBrokerName, broker.name);
-    add(l10n.deliveryDetailFieldBrokerLabel, broker.label);
-    add(l10n.deliveryDetailFieldBrokerWalletId, broker.walletId?.toString(),
-        copyable: true);
-    add(
-      l10n.deliveryDetailFieldBrokerVerified,
-      broker.verified ? l10n.verifiedLabel : l10n.unverifiedLabel,
-    );
-
-    return Container(
-      padding: const EdgeInsets.fromLTRB(12, 6, 12, 12),
-      decoration: BoxDecoration(
-        color: cs.surfaceContainerHighest.withOpacity(0.35),
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: cs.outlineVariant.withOpacity(0.5)),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Padding(
-            padding: const EdgeInsets.symmetric(vertical: 8),
-            child: Row(
-              children: [
-                if (broker.logoUrl != null && broker.logoUrl!.isNotEmpty)
-                  Padding(
-                    padding: const EdgeInsets.only(right: 8),
-                    child: ClipRRect(
-                      borderRadius: BorderRadius.circular(6),
-                      child: Image.network(
-                        broker.logoUrl!,
-                        width: 24,
-                        height: 24,
-                        fit: BoxFit.contain,
-                        errorBuilder: (_, __, ___) => const SizedBox.shrink(),
-                      ),
-                    ),
-                  ),
-                Expanded(
-                  child: Text(
-                    broker.displayName,
-                    style: theme.textTheme.titleSmall?.copyWith(
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                ),
-                if (broker.verified)
-                  Icon(Icons.verified_rounded, size: 16, color: cs.primary),
-              ],
-            ),
-          ),
-          const Divider(height: 1),
-          const SizedBox(height: 8),
-          ...rows,
-        ],
-      ),
-    );
+  void _snack(String msg) {
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(
+        content: Text(msg),
+        backgroundColor: Theme.of(context).colorScheme.error,
+        behavior: SnackBarBehavior.floating,
+      ));
   }
 }
 
-/// A single package's input state.
-class _PackageInput {
-  final TextEditingController length;
-  final TextEditingController width;
-  final TextEditingController height;
-  final TextEditingController weight;
-
-  String unit;
-  String weightUnit;
-
-  _PackageInput({
-    String length = '',
-    String width = '',
-    String height = '',
-    String weight = '',
-    this.unit = 'm',
-    this.weightUnit = 'kg',
-  })  : length = TextEditingController(text: length),
-        width = TextEditingController(text: width),
-        height = TextEditingController(text: height),
-        weight = TextEditingController(text: weight);
-
-  factory _PackageInput.fromWire(String raw) {
-    final trimmed = raw.trim();
-    if (trimmed.isEmpty) return _PackageInput();
-
-    final halves = trimmed.split(':');
-    final dimsPart = halves.isNotEmpty ? halves[0].trim() : '';
-    final weightPart = halves.length > 1 ? halves[1].trim() : '';
-
-    String lengthText = '';
-    String widthText = '';
-    String heightText = '';
-    String unit = 'm';
-    final dimMatch = RegExp(
-      r'^(\d+(?:\.\d+)?)\s*[xX]\s*(\d+(?:\.\d+)?)\s*[xX]\s*(\d+(?:\.\d+)?)\s*([a-zA-Z]*)$',
-    ).firstMatch(dimsPart);
-    if (dimMatch != null) {
-      lengthText = dimMatch.group(1)!;
-      widthText = dimMatch.group(2)!;
-      heightText = dimMatch.group(3)!;
-      final parsedUnit = dimMatch.group(4)?.toLowerCase() ?? '';
-      if (parsedUnit == 'cm') unit = 'cm';
-    }
-
-    String weightText = '';
-    String weightUnit = 'kg';
-    if (weightPart.isNotEmpty) {
-      final wMatch = RegExp(
-        r'^(\d+(?:\.\d+)?)\s*(kg|g)?$',
-        caseSensitive: false,
-      ).firstMatch(weightPart);
-      if (wMatch != null) {
-        weightText = wMatch.group(1)!;
-        final parsedUnit = wMatch.group(2)?.toLowerCase() ?? '';
-        if (parsedUnit == 'g') weightUnit = 'g';
-      }
-    }
-
-    return _PackageInput(
-      length: lengthText,
-      width: widthText,
-      height: heightText,
-      weight: weightText,
-      unit: unit,
-      weightUnit: weightUnit,
-    );
-  }
-
-  String toWire() {
-    final l = length.text.trim();
-    final w = width.text.trim();
-    final h = height.text.trim();
-
-    if (l.isEmpty && w.isEmpty && h.isEmpty) return '';
-
-    final weightText = weight.text.trim();
-    final wPart = weightText.isEmpty ? '' : ':$weightText$weightUnit';
-
-    return '${l}x${w}x${h}$unit$wPart';
-  }
-
-  void dispose() {
-    length.dispose();
-    width.dispose();
-    height.dispose();
-    weight.dispose();
-  }
-}
-
-/// Read-only info row, matching the layout used elsewhere on the
-/// delivery detail screen. Copyable rows show a copy icon and copy on
-/// long-press.
-class _InfoRow extends StatelessWidget {
-  final String label;
-  final String value;
-  final bool copyable;
-
-  const _InfoRow({
-    required this.label,
-    required this.value,
-    this.copyable = false,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final cs = theme.colorScheme;
-    final l10n = AppLocalizations.of(context)!;
-
-    final valueWidget = Text(
-      value,
-      style: theme.textTheme.bodyMedium?.copyWith(
-        fontWeight: FontWeight.w500,
-        color: cs.onSurface,
-      ),
-    );
-
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 5),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          SizedBox(
-            width: 110,
-            child: Text(
-              label,
-              style: theme.textTheme.bodySmall?.copyWith(
-                color: cs.onSurfaceVariant,
-              ),
-            ),
-          ),
-          const SizedBox(width: 8),
-          Expanded(
-            child: copyable
-                ? GestureDetector(
-                    onLongPress: () {
-                      Clipboard.setData(ClipboardData(text: value));
-                      ScaffoldMessenger.of(context)
-                        ..hideCurrentSnackBar()
-                        ..showSnackBar(
-                          SnackBar(
-                            content: Text(l10n.deliveryDetailCopiedToClipboard),
-                            behavior: SnackBarBehavior.floating,
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(12),
-                            ),
-                            margin: const EdgeInsets.all(12),
-                          ),
-                        );
-                    },
-                    child: Row(
-                      children: [
-                        Flexible(child: valueWidget),
-                        const SizedBox(width: 6),
-                        Icon(
-                          Icons.copy_rounded,
-                          size: 13,
-                          color: cs.onSurfaceVariant.withOpacity(0.5),
-                        ),
-                      ],
-                    ),
-                  )
-                : valueWidget,
-          ),
-        ],
-      ),
-    );
-  }
-}
+// ============================================================================
+// Value type: package input
+// ============================================================================

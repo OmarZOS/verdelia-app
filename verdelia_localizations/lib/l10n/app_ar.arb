@@ -2991,7 +2991,56 @@
   "deliveryTransitionCarrierShareText": "التوصيل رقم {deliveryId} ({packageCount} طرود). افتح هذا الرابط لقبول كناقل:\n{payload}",
   "deliveryTransitionCarrierPackageId": "التوصيل رقم {deliveryId}",
   "deliveryTransitionReqCarrierDesc": "يجب أن يقبل ناقل هذه التوصيل قبل أن يتم شحنها.",
-  "deliveryDetailFieldInvoiceOverdue": "{days, plural, =1{متأخرة بيوم واحد} other{متأخرة بـ {days} أيام}}"
+  "deliveryDetailFieldInvoiceOverdue": "{days, plural, =1{متأخرة بيوم واحد} other{متأخرة بـ {days} أيام}}",
 
+  "deliveriesPhaseToPickUp": "للإستلام",
+  "deliveriesPhaseDone": "منتهية",
+
+  "carrierDeliveriesTitle": "توصيلاتي",
+  "carrierShowPickupQr": "عرض رمز QR للاستلام",
+  "carrierPackageRef": "الطرد {ref}",
+  "@carrierPackageRef": {
+    "placeholders": { "ref": { "type": "String" } }
+  },
+
+  "carrierEmptyToPickUpTitle": "لا شيء للاستلام",
+  "carrierEmptyToPickUpMessage": "ليس لديك أي طرود بانتظار الاستلام من التاجر.",
+  "carrierEmptyDoneTitle": "لا توجد توصيلات منتهية",
+  "carrierEmptyDoneMessage": "ستظهر هنا الطرود التي تم توصيلها أو فشل توصيلها أو إرجاعها.",
+
+  "carrierDeliveriesSubtitle": "{count} طرد",
+  "@carrierDeliveriesSubtitle": {
+    "placeholders": { "count": { "type": "String" } }
+  },
+
+  "carrierEmptyTitle": "لا توجد توصيلات مسندة",
+  "carrierEmptyMessage": "ستظهر هنا الطرود المسندة إليك.",
+
+  "carrierScanPickup": "مسح طرد",
+  "carrierScanInvalidPayload": "رمز QR هذا ليس رمز قبول توصيل.",
+  "carrierScanUnknownDelivery": "الطرد #{id} غير موجود في قائمتك.",
+  "@carrierScanUnknownDelivery": {
+    "placeholders": { "id": { "type": "String" } }
+  },
+
+  "carrierCarryConfirmTitle": "هل تريد استلام هذا الطرد؟",
+  "carrierCarryConfirmBody": "ستتولى عهدة هذا الطرد. أكّد لتعليمه كمستلَم.",
+  "carrierCarryConfirmAction": "استلام",
+  "carrierCarrySuccess": "تم تعليم الطرد كمستلَم",
+  "carrierCarryFailed": "فشل استلام الطرد",
+
+  "confirmDeliveryScan": "امسح لتأكيد التوصيل",
+  "confirmDeliveryDialogTitle": "تأكيد التوصيل",
+  "confirmDeliveryDialogBody": "مسح رمز QR لهذا الطرد يؤكد أنك استلمته. ستُعلَّم التوصيلة كمُسلَّمة.",
+  "confirmDeliveryDialogAction": "تأكيد الاستلام",
+
+  "deliveryDetailFieldCarrierFallback": "الناقل #{id}",
+  "@deliveryDetailFieldCarrierFallback": {
+    "placeholders": { "id": { "type": "int" } }
+  },
+
+  "deliveryMovementDetected": "تم رصد حركة",
+  "deliveryNoMovement": "لا حركة",
+  "deliveryMovementTitle": "تتبع الحركة"
   
 }

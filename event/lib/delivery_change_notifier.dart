@@ -10,6 +10,15 @@
 // reconcile the current list in the background, because a transition
 // can cascade on the server (order advancement, inventory, sibling
 // deliveries). Metadata edits touch one row and skip the reconcile.
+//
+// Filtering contract
+// ------------------
+// The server's /delivery list endpoint requires at least one filter
+// (provider_id / source_id / carrier_id / status) and rejects any
+// request that carries none of them. This notifier therefore never
+// issues an unfiltered fetch — every entry point (fetchDeliveries,
+// fetchFirstPage, refreshDeliveries, clearFilters, the by-* helpers,
+// reconcile) either passes a filter explicitly or bails out.
 
 import 'dart:async';
 
@@ -36,6 +45,7 @@ class DeliveryState {
   int providerId = 0;
   int orderId = 0;
   int brokerId = 0;
+  int carrierId = 0;
   int itemsPerPage = 10;
 
   void reset() {
@@ -49,6 +59,7 @@ class DeliveryState {
     providerId = 0;
     orderId = 0;
     brokerId = 0;
+    carrierId = 0;
   }
 
   void resetPagination() {
@@ -61,6 +72,10 @@ class DeliveryState {
   void setError(String? v) => lastError = v;
   void clearError() => lastError = null;
   void setSearchQuery(String q) => searchQuery = q;
+
+  /// True when at least one server-side filter is set. The router's
+  /// /delivery list endpoint requires one — see the file header.
+  bool get hasServerFilter => providerId > 0 || orderId > 0 || carrierId > 0;
 }
 
 // ============================================================================
@@ -222,6 +237,7 @@ class DeliveryFetch {
     int providerId = 0,
     int orderId = 0,
     int brokerId = 0,
+    int carrierId = 0,
     String query = '',
     bool reset = false,
   }) async {
@@ -231,17 +247,32 @@ class DeliveryFetch {
         _state.providerId != providerId ||
         _state.orderId != orderId ||
         _state.brokerId != brokerId ||
+        _state.carrierId != carrierId ||
         _state.searchQuery != query;
 
     if (paramsChanged) {
       _state.providerId = providerId;
       _state.orderId = orderId;
       _state.brokerId = brokerId;
+      _state.carrierId = carrierId;
       _state.searchQuery = query;
       _state.resetPagination();
     }
 
-    final cacheKey = 'deliveries_${providerId}_${orderId}_${brokerId}_$query';
+    // Guard: the router rejects any /delivery request with no filter.
+    // Bail before touching the network so we never emit the 400.
+    if (!_state.hasServerFilter) {
+      _state.setError(
+        'No server-side filter set — the /delivery list endpoint '
+        'requires one of provider / order / carrier.',
+      );
+      _state.deliveries.clear();
+      _state.hasMore = false;
+      return;
+    }
+
+    final cacheKey =
+        'deliveries_${providerId}_${orderId}_${brokerId}_${carrierId}_$query';
 
     if (query.isEmpty && !reset && _state.currentPage == 0) {
       final cached = _cache.getDeliveries(cacheKey);
@@ -267,6 +298,7 @@ class DeliveryFetch {
         providerId: providerId,
         orderId: orderId,
         brokerId: brokerId,
+        carrierId: carrierId,
       );
 
       if (fetched.isEmpty) {
@@ -322,7 +354,6 @@ class DeliveryChangeNotifier extends ChangeNotifier {
 
   DeliveryChangeNotifier({
     DeliveryService? service,
-    bool autoFetch = true,
   }) : _service = service ?? AppLocator.get<DeliveryService>() {
     _state = DeliveryState();
     _cache = DeliveryCache();
@@ -330,12 +361,6 @@ class DeliveryChangeNotifier extends ChangeNotifier {
 
     _brokerState = BrokerState();
     _brokerFetch = BrokerFetch(service: _service, state: _brokerState);
-
-    if (autoFetch) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        fetchDeliveries(reset: true);
-      });
-    }
   }
 
   void _notify() {
@@ -355,6 +380,9 @@ class DeliveryChangeNotifier extends ChangeNotifier {
   int get currentProviderId => _state.providerId;
   int get orderId => _state.orderId;
   int get brokerId => _state.brokerId;
+
+  int get carrierId => _state.carrierId;
+  int get currentCarrierId => _state.carrierId;
 
   List<Delivery> get pendingDeliveries => _state.deliveries
       .where((d) => d.deliveryStatus.wireValue.toUpperCase() == 'PENDING')
@@ -431,7 +459,8 @@ class DeliveryChangeNotifier extends ChangeNotifier {
   Future<void> refreshBrokers() =>
       fetchBrokers(verifiedOnly: _brokerState.verifiedOnly, reset: true);
 
-  // ── Filters ────────────────────────────────────────────────────
+  // ── Reconcile ──────────────────────────────────────────────────
+
   final Map<int, Future<void>> _pendingReconcile = {};
 
   /// Reconcile one delivery: refresh the row from the server and
@@ -464,27 +493,40 @@ class DeliveryChangeNotifier extends ChangeNotifier {
     }
   }
 
+  // ── Filters ────────────────────────────────────────────────────
+
   Future<void> setFilters({
     int providerId = 0,
     int orderId = 0,
     int brokerId = 0,
+    int carrierId = 0,
   }) {
     _state.providerId = providerId;
     _state.orderId = orderId;
     _state.brokerId = brokerId;
+    _state.carrierId = carrierId;
     return fetchDeliveries(
       providerId: providerId,
       orderId: orderId,
       brokerId: brokerId,
+      carrierId: carrierId,
       reset: true,
     );
   }
 
+  /// Clear local filter state without issuing a request.
+  ///
+  /// The /delivery list endpoint rejects unfiltered requests, so a
+  /// "clear and refetch" would 400. Screens that want fresh data after
+  /// clearing should call [fetchDeliveries] with whatever filter they
+  /// want to scope by.
   void clearFilters() {
     _state.providerId = 0;
     _state.orderId = 0;
     _state.brokerId = 0;
-    fetchDeliveries(reset: true);
+    _state.carrierId = 0;
+    _state.resetPagination();
+    _notify();
   }
 
   // ── Fetch ──────────────────────────────────────────────────────
@@ -493,6 +535,7 @@ class DeliveryChangeNotifier extends ChangeNotifier {
     int providerId = 0,
     int orderId = 0,
     int brokerId = 0,
+    int carrierId = 0,
     String query = '',
     bool reset = false,
   }) async {
@@ -503,6 +546,7 @@ class DeliveryChangeNotifier extends ChangeNotifier {
         providerId: providerId,
         orderId: orderId,
         brokerId: brokerId,
+        carrierId: carrierId,
         query: query,
         reset: reset,
       );
@@ -512,20 +556,38 @@ class DeliveryChangeNotifier extends ChangeNotifier {
     }
   }
 
-  Future<void> fetchFirstPage() => fetchDeliveries(
-        providerId: _state.providerId,
-        orderId: _state.orderId,
-        brokerId: _state.brokerId,
-        query: _state.searchQuery,
-        reset: true,
-      );
+  Future<void> fetchDeliveriesByProvider(int pid) =>
+      fetchDeliveries(providerId: pid, reset: true);
+
+  Future<void> fetchDeliveriesByOrder(int oid) =>
+      fetchDeliveries(orderId: oid, reset: true);
+
+  Future<void> fetchDeliveriesByBroker(int bid) =>
+      fetchDeliveries(brokerId: bid, reset: true);
+
+  Future<void> fetchDeliveriesByCarrier(int cid) =>
+      fetchDeliveries(carrierId: cid, reset: true);
+
+  Future<void> fetchFirstPage() {
+    if (!_state.hasServerFilter) return Future.value();
+    return fetchDeliveries(
+      providerId: _state.providerId,
+      orderId: _state.orderId,
+      brokerId: _state.brokerId,
+      carrierId: _state.carrierId,
+      query: _state.searchQuery,
+      reset: true,
+    );
+  }
 
   Future<void> fetchNextPage() async {
     if (_state.isLoading || !_state.hasMore) return;
+    if (!_state.hasServerFilter) return;
     await fetchDeliveries(
       providerId: _state.providerId,
       orderId: _state.orderId,
       brokerId: _state.brokerId,
+      carrierId: _state.carrierId,
     );
   }
 
@@ -540,12 +602,17 @@ class DeliveryChangeNotifier extends ChangeNotifier {
     _state.setSearchQuery(query);
     if (query.isEmpty) {
       _state.searchResults.clear();
-      await fetchDeliveries(
-        providerId: _state.providerId,
-        orderId: _state.orderId,
-        brokerId: _state.brokerId,
-        reset: true,
-      );
+      if (_state.hasServerFilter) {
+        await fetchDeliveries(
+          providerId: _state.providerId,
+          orderId: _state.orderId,
+          brokerId: _state.brokerId,
+          carrierId: _state.carrierId,
+          reset: true,
+        );
+      } else {
+        _notify();
+      }
       return;
     }
 
@@ -631,11 +698,13 @@ class DeliveryChangeNotifier extends ChangeNotifier {
   }
 
   Future<void> _reconcile() async {
+    if (!_state.hasServerFilter) return;
     try {
       await fetchDeliveries(
         providerId: _state.providerId,
         orderId: _state.orderId,
         brokerId: _state.brokerId,
+        carrierId: _state.carrierId,
         reset: true,
       );
     } catch (_) {}
@@ -646,7 +715,7 @@ class DeliveryChangeNotifier extends ChangeNotifier {
   Future<bool> acceptDelivery(int id, {Map<String, dynamic>? body}) => _op(
         () => _service.acceptDelivery(id, body: body),
         reconcile: true,
-        reconcileList: true, // list reconciles in the background of the return
+        reconcileList: true,
       );
 
   Future<bool> confirmDelivery(int id, {Map<String, dynamic>? body}) =>
@@ -684,6 +753,45 @@ class DeliveryChangeNotifier extends ChangeNotifier {
         () => _service.cancelDelivery(id, reason: reason, body: body),
         reconcile: true,
       );
+
+  String buildCarrierAcceptancePayload(Delivery d) {
+    final params = <String, String>{
+      'v': '1',
+      'id': d.idDelivery.toString(),
+      if (d.deliveryProviderId != null)
+        'provider': d.deliveryProviderId!.toString(),
+      if (d.deliveryPackageCount != null)
+        'packages': d.deliveryPackageCount!.toString(),
+      if (d.deliveryTotalWeight != null)
+        'weight': d.deliveryTotalWeight!.toString(),
+      if (d.deliveryFee != null) 'fee': d.deliveryFee!.toString(),
+      if (d.deliveryShippingMethod != null) 'method': d.deliveryShippingMethod!,
+    };
+    return Uri(
+      scheme: 'verdelia',
+      host: 'delivery',
+      path: '/accept',
+      queryParameters: params,
+    ).toString();
+  }
+
+  /// Parse a `verdelia://delivery/accept?...` URI back into the
+  /// delivery id, or null if the payload isn't a carrier-acceptance
+  /// QR.
+  ///
+  /// Inverse of [buildCarrierAcceptancePayload]. Tolerant of query
+  /// params in any order and of extra params the receiving side
+  /// doesn't know about — only the scheme, host, path, and `id`
+  /// matter.
+  int? parseCarrierAcceptancePayload(String raw) {
+    if (raw.isEmpty) return null;
+    final uri = Uri.tryParse(raw);
+    if (uri == null) return null;
+    if (uri.scheme != 'verdelia') return null;
+    if (uri.host != 'delivery') return null;
+    if (uri.path != '/accept') return null;
+    return int.tryParse(uri.queryParameters['id'] ?? '');
+  }
 
   Future<bool> failDelivery(
     int id, {
@@ -740,6 +848,12 @@ class DeliveryChangeNotifier extends ChangeNotifier {
   Future<bool> rerouteDelivery(int id, int addressId) =>
       _op(() => _service.rerouteDelivery(id, addressId));
 
+  Future<bool> assignCarrier(int id, {required int? carrierId}) => _op(
+        () => _service.assignCarrier(id, carrierId: carrierId),
+        reconcile: true,
+        reconcileList: true,
+      );
+
   // ── Archive (remove locally) ───────────────────────────────────
 
   Future<bool> archiveDelivery(int id) async {
@@ -764,6 +878,16 @@ class DeliveryChangeNotifier extends ChangeNotifier {
 
   Future<List<String>?> nextStates(int id) => _service.nextStates(id);
 
+  /// Build the `verdelia://delivery/accept?...` URI embedded in the
+  /// carrier-acceptance QR. Delegates to the free function so the
+  /// URI shape lives in one place (`DeliveryTransitionSheet.dart`).
+  String buildCarrierAcceptanceQr(Delivery d) => carrierAcceptancePayload(d);
+
+  /// Parse a `verdelia://delivery/accept?...` URI back into the
+  /// delivery id, or null if it isn't a carrier-acceptance QR.
+  /// Delegates to the free function in `DeliveryTransitionSheet.dart`.
+  int? parseCarrierAcceptanceQr(String raw) =>
+      parseCarrierAcceptancePayload(raw);
   // ── Bulk ───────────────────────────────────────────────────────
 
   Future<({int ok, List<int> failed})> bulkRun(
@@ -829,10 +953,12 @@ class DeliveryChangeNotifier extends ChangeNotifier {
   }
 
   Future<void> refreshDeliveries() async {
+    if (!_state.hasServerFilter) return;
     await fetchDeliveries(
       providerId: _state.providerId,
       orderId: _state.orderId,
       brokerId: _state.brokerId,
+      carrierId: _state.carrierId,
       reset: true,
     );
     if (_state.searchQuery.isNotEmpty) {
@@ -842,21 +968,6 @@ class DeliveryChangeNotifier extends ChangeNotifier {
 
   Future<void> refreshDelivery(int id) =>
       getDeliveryById(id, forceRefresh: true);
-
-  Future<void> fetchDeliveriesByProvider(int pid) {
-    _state.providerId = pid;
-    return fetchDeliveries(reset: true);
-  }
-
-  Future<void> fetchDeliveriesByOrder(int oid) {
-    _state.orderId = oid;
-    return fetchDeliveries(reset: true);
-  }
-
-  Future<void> fetchDeliveriesByBroker(int bid) {
-    _state.brokerId = bid;
-    return fetchDeliveries(reset: true);
-  }
 
   // ── Cache ──────────────────────────────────────────────────────
 
@@ -886,4 +997,25 @@ class DeliveryChangeNotifier extends ChangeNotifier {
         'listCache': _cache.listCacheSize,
         'brokerCount': _brokerState.brokers.length,
       };
+}
+
+String carrierAcceptancePayload(Delivery d) {
+  final params = <String, String>{
+    'v': '1',
+    'id': d.idDelivery.toString(),
+    if (d.deliveryProviderId != null)
+      'provider': d.deliveryProviderId!.toString(),
+    if (d.deliveryPackageCount != null)
+      'packages': d.deliveryPackageCount!.toString(),
+    if (d.deliveryTotalWeight != null)
+      'weight': d.deliveryTotalWeight!.toString(),
+    if (d.deliveryFee != null) 'fee': d.deliveryFee!.toString(),
+    if (d.deliveryShippingMethod != null) 'method': d.deliveryShippingMethod!,
+  };
+  return Uri(
+    scheme: 'verdelia',
+    host: 'delivery',
+    path: '/accept',
+    queryParameters: params,
+  ).toString();
 }

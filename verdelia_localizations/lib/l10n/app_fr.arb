@@ -2995,7 +2995,57 @@
 "deliveryTransitionCarrierPackageId": "Livraison n°{deliveryId}",
   "deliveryTransitionReqCarrier": "Transporteur assigné",
   "deliveryTransitionReqCarrierDesc": "Un transporteur doit accepter cette livraison avant qu'elle puisse être expédiée.",
-  "deliveryDetailFieldInvoiceOverdue": "{days, plural, =1{En retard de 1 jour} other{En retard de {days} jours}}"
+  "deliveryDetailFieldInvoiceOverdue": "{days, plural, =1{En retard de 1 jour} other{En retard de {days} jours}}",
+
+  "deliveriesPhaseToPickUp": "À récupérer",
+  "deliveriesPhaseDone": "Terminées",
+
+  "carrierDeliveriesTitle": "Mes livraisons",
+  "carrierShowPickupQr": "Afficher le QR de retrait",
+  "carrierPackageRef": "Colis {ref}",
+  "@carrierPackageRef": {
+    "placeholders": { "ref": { "type": "String" } }
+  },
+
+  "carrierEmptyToPickUpTitle": "Rien à récupérer",
+  "carrierEmptyToPickUpMessage": "Vous n'avez aucun colis en attente chez le marchand.",
+  "carrierEmptyDoneTitle": "Aucune livraison terminée",
+  "carrierEmptyDoneMessage": "Les colis livrés, échoués ou retournés apparaîtront ici.",
+
+  "carrierDeliveriesSubtitle": "{count} colis",
+  "@carrierDeliveriesSubtitle": {
+    "placeholders": { "count": { "type": "String" } }
+  },
+
+  "carrierEmptyTitle": "Aucune livraison assignée",
+  "carrierEmptyMessage": "Les colis qui vous sont assignés apparaîtront ici.",
+
+  "carrierScanPickup": "Scanner un colis",
+  "carrierScanInvalidPayload": "Ce QR n'est pas un code d'acceptation de livraison.",
+  "carrierScanUnknownDelivery": "Le colis #{id} n'est pas dans votre liste.",
+  "@carrierScanUnknownDelivery": {
+    "placeholders": { "id": { "type": "String" } }
+  },
+
+  "carrierCarryConfirmTitle": "Prendre ce colis en charge ?",
+  "carrierCarryConfirmBody": "Vous allez prendre la garde de ce colis. Confirmez pour le marquer comme pris en charge.",
+  "carrierCarryConfirmAction": "Prendre en charge",
+  "carrierCarrySuccess": "Colis marqué comme pris en charge",
+  "carrierCarryFailed": "Échec de la prise en charge du colis",
+
+  "confirmDeliveryScan": "Scanner pour confirmer la livraison",
+  "confirmDeliveryDialogTitle": "Confirmer la livraison",
+  "confirmDeliveryDialogBody": "Scanner le QR de ce colis confirme que vous l'avez reçu. La livraison sera marquée comme livrée.",
+  "confirmDeliveryDialogAction": "Confirmer la réception",
+
+  "deliveryDetailFieldCarrierFallback": "Transporteur #{id}",
+  "@deliveryDetailFieldCarrierFallback": {
+    "placeholders": { "id": { "type": "int" } }
+  },
+
+  "deliveryMovementDetected": "Mouvement détecté",
+  "deliveryNoMovement": "Aucun mouvement",
+  "deliveryMovementTitle": "Suivi du mouvement"
 
     
 }

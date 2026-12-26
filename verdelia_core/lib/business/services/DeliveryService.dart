@@ -6,11 +6,23 @@ import 'package:verdelia_core/business/DeliveryBroker.dart';
 
 // DeliveryService.dart
 abstract class DeliveryService extends TraceableService {
-  Future<List<Delivery>> getAllDeliveries(int offset, int limit,
-      {int providerId = 0,
-      int orderId = 0,
-      int brokerId = 0,
-      String? callerKey}) async {
+  Future<List<Delivery>> getAllDeliveries(
+    int offset,
+    int limit, {
+    int providerId = 0,
+    int orderId = 0,
+    int brokerId = 0,
+    int carrierId = 0, // ← new
+    String? callerKey,
+  }) async {
+    throw UnimplementedError();
+  }
+
+  Future<Delivery?> assignCarrier(
+    int deliveryId, {
+    required int? carrierId,
+    String? callerKey,
+  }) {
     throw UnimplementedError();
   }
 

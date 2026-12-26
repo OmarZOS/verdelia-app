@@ -3,6 +3,7 @@ class AppRoutes {
   static const String login = '/login';
   static const String registration = '/registration';
   static const String home = '/home';
+  static const String carrierDeliveries = '/carrier-deliveries';
   static const String productDetails = '/product/details';
   static const String supplierDetails = '/suppliers/details';
   static const String recipeDetails = '/recipe/details';

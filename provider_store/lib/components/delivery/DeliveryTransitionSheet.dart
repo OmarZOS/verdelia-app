@@ -1,4 +1,5 @@
 // lib/provider_store/components/delivery/DeliveryTransitionSheet.dart
+import 'package:decimal/decimal.dart';
 import 'package:event/delivery_change_notifier.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -27,26 +28,6 @@ enum DeliveryDetailsFocus {
 /// name without brittle substring math. The `v` param versions the
 /// shape — the accept flow on the receiving side can branch on it
 /// if the format ever changes.
-String carrierAcceptancePayload(Delivery d) {
-  final params = <String, String>{
-    'v': '1',
-    'id': d.idDelivery.toString(),
-    if (d.deliveryProviderId != null)
-      'provider': d.deliveryProviderId!.toString(),
-    if (d.deliveryPackageCount != null)
-      'packages': d.deliveryPackageCount!.toString(),
-    if (d.deliveryTotalWeight != null)
-      'weight': d.deliveryTotalWeight!.toString(),
-    if (d.deliveryFee != null) 'fee': d.deliveryFee!.toString(),
-    if (d.deliveryShippingMethod != null) 'method': d.deliveryShippingMethod!,
-  };
-  return Uri(
-    scheme: 'verdelia',
-    host: 'delivery',
-    path: '/accept',
-    queryParameters: params,
-  ).toString();
-}
 
 // ============================================================================
 // DELIVERY ACTION
@@ -299,6 +280,23 @@ class _DeliveryTransitionSheetState extends State<DeliveryTransitionSheet> {
             satisfied: (d) => (d.deliveryPackageCount ?? 0) > 0,
             fixTarget: DeliveryDetailsFocus.packages,
           ),
+          // The policy's `processing → confirmed` predicate also requires
+          // a positive weight and a shipping method. Without these, the
+          // sheet would let the button through and the server would 409.
+          DeliveryTransitionRequirement(
+            label: l10n.deliveryTransitionReqPackages, // reuse the
+            // packages label — the "At least one package" wording covers
+            // the package/weight bundle the policy checks. If you'd rather
+            // a dedicated label, add `deliveryTransitionReqWeight` +
+            // `deliveryTransitionReqShippingMethod` to the ARB.
+            description: l10n.deliveryTransitionReqPackagesDesc,
+            satisfied: (d) =>
+                (d.deliveryPackageCount ?? 0) > 0 &&
+                (d.deliveryTotalWeight != null &&
+                    d.deliveryTotalWeight! > Decimal.zero) &&
+                (d.deliveryShippingMethod ?? '').trim().isNotEmpty,
+            fixTarget: DeliveryDetailsFocus.packages,
+          ),
         ];
 
       case DeliveryAction.ship:
@@ -321,7 +319,16 @@ class _DeliveryTransitionSheetState extends State<DeliveryTransitionSheet> {
           DeliveryTransitionRequirement(
             label: l10n.deliveryTransitionReqTracking,
             description: l10n.deliveryTransitionReqTrackingDesc,
-            satisfied: (_) => true,
+            // Policy: `in_transit_event_recorded` — fallback is
+            // `current_address_id != address_id`. The tracking repo isn't
+            // wired server-side yet, so the client mirrors the fallback.
+            satisfied: (d) =>
+                (d.currentAddressId ?? 0) > 0 &&
+                (d.currentAddressId ?? 0) != (d.addressId ?? 0),
+            // No fixTarget — the way to satisfy this is a tracking ping
+            // on the delivery detail sheet, not the edit form. If you
+            // want a Fix action here, add `DeliveryDetailsFocus.tracking`
+            // and a way for `_openFix` to route to the ping UI.
           ),
         ];
 
@@ -332,6 +339,15 @@ class _DeliveryTransitionSheetState extends State<DeliveryTransitionSheet> {
             satisfied: (d) => (d.deliveryAddress?.idAddress ?? 0) > 0,
             fixTarget: DeliveryDetailsFocus.destination,
           ),
+          DeliveryTransitionRequirement(
+            label: l10n.deliveryTransitionReqTracking,
+            description: l10n.deliveryTransitionReqTrackingDesc,
+            // Policy: `out_for_delivery_event_recorded` — same fallback
+            // as `inTransit`. Both gates run on the same row state.
+            satisfied: (d) =>
+                (d.currentAddressId ?? 0) > 0 &&
+                (d.currentAddressId ?? 0) != (d.addressId ?? 0),
+          ),
         ];
 
       case DeliveryAction.deliver:
@@ -339,13 +355,48 @@ class _DeliveryTransitionSheetState extends State<DeliveryTransitionSheet> {
           DeliveryTransitionRequirement(
             label: l10n.deliveryTransitionReqProof,
             description: l10n.deliveryTransitionReqProofDesc,
-            satisfied: (_) => true,
+            // Policy: `proof_of_delivery_exists` — fallback is
+            // `has_carrier && has_destination && current_address_id ==
+            // address_id`. The flip from `!=` (in-transit) to `==`
+            // (delivered) is the "back at destination" signal.
+            satisfied: (d) =>
+                (d.carryingUserId ?? 0) > 0 &&
+                (d.addressId ?? 0) > 0 &&
+                (d.currentAddressId ?? 0) == (d.addressId ?? 0),
+          ),
+        ];
+
+      case DeliveryAction.returnDelivery:
+        return [
+          DeliveryTransitionRequirement(
+            label: l10n.deliveryTransitionReqTracking,
+            description: l10n.deliveryTransitionReqTrackingDesc,
+            // Policy: `return_received` — fallback is
+            // `has_carrier && has_tracking_started && current != dest`.
+            // Same shape as `inTransit`: the goods have to move off the
+            // delivery address before a return can be "received".
+            satisfied: (d) =>
+                (d.carryingUserId ?? 0) > 0 &&
+                (d.currentAddressId ?? 0) > 0 &&
+                (d.currentAddressId ?? 0) != (d.addressId ?? 0),
           ),
         ];
 
       case DeliveryAction.fail:
+        return [
+          DeliveryTransitionRequirement(
+            label: l10n.deliveryTransitionReqCarrier,
+            description: l10n.deliveryTransitionReqCarrierDesc,
+            // Policy: `incident_is_open` — fallback is
+            // `has_carrier && has_tracking_started`. A failure has to be
+            // accountable to a carrier who has actually picked up the
+            // delivery.
+            satisfied: (d) =>
+                (d.carryingUserId ?? 0) > 0 && (d.currentAddressId ?? 0) > 0,
+          ),
+        ];
+
       case DeliveryAction.cancel:
-      case DeliveryAction.returnDelivery:
       case DeliveryAction.refund:
         return const [];
     }

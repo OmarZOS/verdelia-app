@@ -1,3 +1,4 @@
+// DeliveryListView.dart
 import 'package:flutter/material.dart';
 import 'package:event/delivery_change_notifier.dart';
 import 'package:verdelia_core/business/Delivery.dart';
@@ -9,11 +10,7 @@ import 'package:verdelia_localizations/gen_l10n/app_localizations.dart';
 /// tabbed view builds it from the current phase and the active chip);
 /// this widget just renders the slice.
 class DeliveryListView extends StatelessWidget {
-  /// Statuses to include. A single status narrows to that state; a
-  /// list shows the union of the states. An empty list means
-  /// "everything".
   final List<DeliveryStatus> statuses;
-
   final DeliveryChangeNotifier notifier;
 
   /// Optional empty-state overrides. When null, the widget derives
@@ -21,12 +18,24 @@ class DeliveryListView extends StatelessWidget {
   final String? emptyTitle;
   final String? emptyMessage;
 
+  /// Optional per-row builder. When null, the operator's [DeliveryCard]
+  /// is used. The carrier view supplies a compact row that shows
+  /// destination + a QR-pickup action.
+  final Widget Function(BuildContext context, Delivery delivery)? rowBuilder;
+
+  /// Optional predicate applied **after** the status filter. Used by
+  /// the carrier view to scope the list to the current carrier's own
+  /// deliveries without the notifier having to pre-filter.
+  final bool Function(Delivery delivery)? filter;
+
   const DeliveryListView({
     super.key,
     required this.statuses,
     required this.notifier,
     this.emptyTitle,
     this.emptyMessage,
+    this.rowBuilder,
+    this.filter,
   });
 
   @override
@@ -34,7 +43,6 @@ class DeliveryListView extends StatelessWidget {
     final deliveries = _filteredDeliveries(notifier);
     final isLoading = notifier.isLoading;
 
-    // Show loading only if we're loading AND have no data.
     if (isLoading && deliveries.isEmpty) {
       return const _LoadingShimmer();
     }
@@ -54,6 +62,9 @@ class DeliveryListView extends StatelessWidget {
         itemCount: deliveries.length,
         itemBuilder: (context, index) {
           final delivery = deliveries[index];
+          if (rowBuilder != null) {
+            return rowBuilder!(context, delivery);
+          }
           return DeliveryCard(
             delivery: delivery,
             notifier: notifier,
@@ -63,13 +74,21 @@ class DeliveryListView extends StatelessWidget {
     );
   }
 
-  /// Filter the notifier's current list by the requested status set.
-  /// When `statuses` is empty, everything passes.
+  /// Filter by status, then by the optional `filter` predicate.
   List<Delivery> _filteredDeliveries(DeliveryChangeNotifier n) {
     final all = n.searchQuery.isNotEmpty ? n.searchResults : n.deliveries;
-    if (statuses.isEmpty) return all;
-    final wanted = statuses.toSet();
-    return all.where((d) => wanted.contains(d.deliveryStatus)).toList();
+    Iterable<Delivery> out = all;
+
+    if (statuses.isNotEmpty) {
+      final wanted = statuses.toSet();
+      out = out.where((d) => wanted.contains(d.deliveryStatus));
+    }
+
+    if (filter != null) {
+      out = out.where(filter!);
+    }
+
+    return out.toList();
   }
 }
 
